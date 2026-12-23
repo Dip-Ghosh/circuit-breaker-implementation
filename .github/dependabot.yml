@@ -1,0 +1,58 @@
+version: 2
+updates:
+  # Action versions used in .github/workflows
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 5
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+
+  # Laravel app (composer.json / composer.lock)
+  - package-ecosystem: "composer"
+    directory: "/laravel-app"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 5
+    groups:
+      # Minor and patch updates arrive as one PR; major updates stay separate
+      composer-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # Laravel front-end build tools (laravel-app/package.json / package-lock.json)
+  - package-ecosystem: "npm"
+    directory: "/laravel-app"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 5
+    groups:
+      # vite is an alias of vite-plus-core and must stay in step with vite-plus
+      vite-plus:
+        patterns:
+          - "vite"
+          - "vite-plus"
+      laravel-frontend-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # Express API (package.json / package-lock.json)
+  - package-ecosystem: "npm"
+    directory: "/express-api"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 5
+    groups:
+      npm-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"

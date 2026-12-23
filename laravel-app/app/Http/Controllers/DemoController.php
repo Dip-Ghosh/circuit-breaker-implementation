@@ -9,9 +9,7 @@ use Throwable;
 
 class DemoController extends Controller
 {
-    public function __construct(private readonly ExpressClient $express)
-    {
-    }
+    public function __construct(private readonly ExpressClient $express) {}
 
     /** Proxies GET /products from the Express app. */
     public function products(): JsonResponse

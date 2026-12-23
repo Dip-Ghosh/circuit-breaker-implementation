@@ -35,7 +35,7 @@ class ExpressClient
 
     /**
      * @param  (callable(\Throwable):mixed)|null  $fallback
-     * @return Response|mixed  A Response, or whatever the fallback returns
+     * @return Response|mixed A Response, or whatever the fallback returns
      */
     public function get(string $path, array $query = [], ?callable $fallback = null): mixed
     {
