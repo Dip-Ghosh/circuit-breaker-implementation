@@ -26,6 +26,24 @@ updates:
           - "minor"
           - "patch"
 
+  # Laravel front-end build tools (laravel-app/package.json, no lock file)
+  - package-ecosystem: "npm"
+    directory: "/laravel-app"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 5
+    groups:
+      # vite is an alias of vite-plus-core and must stay in step with vite-plus
+      vite-plus:
+        patterns:
+          - "vite"
+          - "vite-plus"
+      laravel-frontend-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
   # Express API (package.json / package-lock.json)
   - package-ecosystem: "npm"
     directory: "/express-api"
