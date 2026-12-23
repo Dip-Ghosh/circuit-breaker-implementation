@@ -123,9 +123,8 @@ jobs:
           # vite-plus needs Node ^22.18 || ^24.11
           node-version: 22
           cache: npm
-          # No package-lock.json in laravel-app, so key the cache on package.json
-          cache-dependency-path: laravel-app/package.json
-      - run: npm install --no-audit --no-fund
+          cache-dependency-path: laravel-app/package-lock.json
+      - run: npm ci --no-audit --no-fund
       - run: npm run build
       - name: Check the build produced a Vite manifest
         run: test -f public/build/manifest.json

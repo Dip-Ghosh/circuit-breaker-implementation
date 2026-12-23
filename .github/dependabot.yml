@@ -26,7 +26,7 @@ updates:
           - "minor"
           - "patch"
 
-  # Laravel front-end build tools (laravel-app/package.json, no lock file)
+  # Laravel front-end build tools (laravel-app/package.json / package-lock.json)
   - package-ecosystem: "npm"
     directory: "/laravel-app"
     schedule:
