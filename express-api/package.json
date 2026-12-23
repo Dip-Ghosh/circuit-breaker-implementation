@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "test": "node --test test/",
+    "test": "node --test test/*.test.js",
     "lint": "node --check src/app.js && node --check src/server.js"
   },
   "license": "MIT",
