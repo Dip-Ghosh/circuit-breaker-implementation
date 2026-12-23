@@ -1,0 +1,154 @@
+name: CI
+
+# Pipeline for the whole repo:
+#   1. Lint     - code style / syntax for both apps
+#   2. Test     - unit + feature tests for both apps (matrix of runtimes)
+#   3. Review   - automated Claude code review on pull requests
+#   4. Gate     - single required check that passes only when everything above passed
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ---------------------------------------------------------------- Express
+  express-lint:
+    name: Express · lint
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: express-api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: express-api/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+
+  express-test:
+    name: Express · test (Node ${{ matrix.node }})
+    needs: express-lint
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [18, 20, 22]
+    defaults:
+      run:
+        working-directory: express-api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: express-api/package-lock.json
+      - run: npm ci
+      - run: npm test
+
+  # ---------------------------------------------------------------- Laravel
+  laravel-lint:
+    name: Laravel · lint (Pint)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: laravel-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: 8.3
+          coverage: none
+      - name: Cache Composer packages
+        uses: actions/cache@v4
+        with:
+          path: laravel-app/vendor
+          key: composer-8.3-${{ hashFiles('laravel-app/composer.lock') }}
+      - run: composer install --prefer-dist --no-interaction --no-progress
+      - run: vendor/bin/pint --test
+
+  laravel-test:
+    name: Laravel · test (PHP ${{ matrix.php }})
+    needs: laravel-lint
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.3', '8.4']
+    defaults:
+      run:
+        working-directory: laravel-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite, pdo_sqlite
+          coverage: none
+      - name: Cache Composer packages
+        uses: actions/cache@v4
+        with:
+          path: laravel-app/vendor
+          key: composer-${{ matrix.php }}-${{ hashFiles('laravel-app/composer.lock') }}
+      - run: composer install --prefer-dist --no-interaction --no-progress
+      - run: cp .env.example .env && php artisan key:generate
+      - name: Unit tests
+        run: php artisan test --testsuite=Unit
+      - name: Feature tests
+        run: php artisan test --testsuite=Feature
+
+  # ---------------------------------------------------------------- Review
+  # Needs the ANTHROPIC_API_KEY repository secret. Skipped (not failed)
+  # when the secret is missing, e.g. on PRs from forks.
+  code-review:
+    name: Code review (Claude)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check for API key
+        id: key
+        env:
+          KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: echo "present=$([ -n "$KEY" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - name: Review pull request
+        if: steps.key.outputs.present == 'true'
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: |
+            Review this pull request for correctness bugs, security issues,
+            missing tests and error handling gaps. The repo has a Laravel app
+            (laravel-app/) with a cache-backed circuit breaker and an Express
+            API (express-api/) it calls. Leave inline comments on real
+            problems only; keep the summary short.
+
+  # ---------------------------------------------------------------- Gate
+  ci-passed:
+    name: CI passed
+    if: always()
+    needs: [express-lint, express-test, laravel-lint, laravel-test]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail if any required job failed
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
+      - run: echo "All checks passed"

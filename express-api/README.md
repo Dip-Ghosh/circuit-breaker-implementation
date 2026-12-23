@@ -19,3 +19,10 @@ npm start          # http://localhost:3000
 | `GET /slow` | Responds after 5s (Laravel times out at 3s) |
 | `GET /admin/down` | Makes every endpoint (except /health) return 503 |
 | `GET /admin/up` | Brings the API back |
+
+## Test
+
+```bash
+npm test           # node:test unit tests, no server needed
+npm run lint       # syntax check
+```
