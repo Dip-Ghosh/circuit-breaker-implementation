@@ -3,6 +3,7 @@ name: CI
 # Pipeline for the whole repo:
 #   1. Lint     - code style / syntax for both apps
 #   2. Test     - unit + feature tests for both apps (matrix of runtimes)
+#                 and the Laravel front-end (Vite) build
 #   3. Review   - automated Claude code review on pull requests
 #   4. Gate     - single required check that passes only when everything above passed
 
@@ -109,6 +110,26 @@ jobs:
       - name: Feature tests
         run: php artisan test --testsuite=Feature
 
+  laravel-frontend:
+    name: Laravel · front-end build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: laravel-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # vite-plus needs Node ^22.18 || ^24.11
+          node-version: 22
+          cache: npm
+          # No package-lock.json in laravel-app, so key the cache on package.json
+          cache-dependency-path: laravel-app/package.json
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - name: Check the build produced a Vite manifest
+        run: test -f public/build/manifest.json
+
   # ---------------------------------------------------------------- Review
   # Needs the ANTHROPIC_API_KEY repository secret. Skipped (not failed)
   # when the secret is missing, e.g. on PRs from forks.
@@ -145,7 +166,7 @@ jobs:
   ci-passed:
     name: CI passed
     if: always()
-    needs: [express-lint, express-test, laravel-lint, laravel-test]
+    needs: [express-lint, express-test, laravel-lint, laravel-test, laravel-frontend]
     runs-on: ubuntu-latest
     steps:
       - name: Fail if any required job failed
