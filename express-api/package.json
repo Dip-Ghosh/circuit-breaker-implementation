@@ -1,7 +1,7 @@
 {
   "name": "express-api",
   "version": "1.0.0",
-  "description": "Express API used to demo a Laravel circuit breaker",
+  "description": "Express API combining the circuit breaker demo endpoints and the production-patterned URL shortener",
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
