@@ -5,16 +5,45 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="8e1b7861-4610-4137-8030-1f481f586057" name="Changes" comment="">
-      <change beforePath="$PROJECT_DIR$/.idea/.gitignore" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/express-api/README.md" beforeDir="false" afterPath="$PROJECT_DIR$/express-api/README.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/express-api/package.json" beforeDir="false" afterPath="$PROJECT_DIR$/express-api/package.json" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/express-api/src/server.js" beforeDir="false" afterPath="$PROJECT_DIR$/express-api/src/server.js" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/.idea/dataSources.xml" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/laravel-app/database/seeders/MillionRecordsSeeder.php" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/circuit-breaker-implementation.iml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/circuit-breaker-implementation.iml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/php.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/php.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/express-api/.idea/.gitignore" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/express-api/.idea/express-api.iml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/express-api/.idea/modules.xml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/express-api/.idea/php.xml" beforeDir="false" />
       <change beforePath="$PROJECT_DIR$/laravel-app/.env.example" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/.env.example" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/laravel-app/README.md" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/README.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/laravel-app/Dockerfile" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/Dockerfile" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/laravel-app/app/Http/Middleware/TokenBucketMiddleware.php" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/app/Http/Middleware/TokenBucketMiddleware.php" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/laravel-app/app/Models/User.php" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/app/Models/User.php" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/laravel-app/bootstrap/app.php" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/bootstrap/app.php" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/laravel-app/phpunit.xml" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/phpunit.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/laravel-app/bootstrap/cache/.gitignore" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/bootstrap/cache/.gitignore" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/laravel-app/bootstrap/providers.php" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/bootstrap/providers.php" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/laravel-app/composer.json" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/composer.json" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/laravel-app/composer.lock" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/composer.lock" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/laravel-app/config/auth.php" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/config/auth.php" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/laravel-app/config/database.php" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/config/database.php" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/laravel-app/config/logging.php" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/config/logging.php" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/laravel-app/config/rate_limiter.php" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/config/rate_limiter.php" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/laravel-app/docker-compose.yml" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/docker-compose.yml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/laravel-app/docker/nginx/default.conf" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/docker/nginx/default.conf" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/laravel-app/package.json" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/package.json" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/laravel-app/routes/api.php" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/routes/api.php" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/laravel-app/routes/console.php" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/routes/console.php" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/laravel-app/routes/web.php" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/routes/web.php" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/laravel-app/storage/app/.gitignore" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/storage/app/.gitignore" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/laravel-app/storage/app/private/.gitignore" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/storage/app/private/.gitignore" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/laravel-app/storage/app/public/.gitignore" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/storage/app/public/.gitignore" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/laravel-app/storage/framework/.gitignore" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/storage/framework/.gitignore" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/laravel-app/storage/framework/cache/.gitignore" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/storage/framework/cache/.gitignore" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/laravel-app/storage/framework/cache/data/.gitignore" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/storage/framework/cache/data/.gitignore" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/laravel-app/storage/framework/cache/locks/.gitignore" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/storage/framework/cache/locks/.gitignore" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/laravel-app/storage/framework/sessions/.gitignore" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/storage/framework/sessions/.gitignore" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/laravel-app/storage/framework/testing/.gitignore" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/storage/framework/testing/.gitignore" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/laravel-app/storage/framework/views/.gitignore" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/storage/framework/views/.gitignore" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/laravel-app/vite.config.ts" beforeDir="false" afterPath="$PROJECT_DIR$/laravel-app/vite.config.ts" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -26,6 +55,11 @@
     <execution>
       <executable />
     </execution>
+  </component>
+  <component name="DatabaseLocalColorSettings">
+    <colors>
+      <entry key="57d80a1e-3736-4c58-9522-030f1d904b07" value="" />
+    </colors>
   </component>
   <component name="Git.Settings">
     <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
@@ -44,61 +78,61 @@
 }</component>
   <component name="NextEditCompletionFeaturesState">
     <decayedCancelled>
-      <entry key="MS100" value="1.002365398069649" />
-      <entry key="MS500" value="1.4478626961006111" />
-      <entry key="S2" value="3.523835827278674" />
-      <entry key="S5" value="6.427711348191788" />
-      <entry key="S10" value="8.962561098542128" />
-      <entry key="S30" value="12.203166415626285" />
-      <entry key="S60" value="17.139679804569536" />
-      <entry key="M2" value="31.433652475087023" />
-      <entry key="M5" value="68.10748096430373" />
-      <entry key="M10" value="101.20753585313878" />
-      <entry key="M15" value="117.97494718975625" />
-      <entry key="M30" value="139.11539682962547" />
-      <entry key="H1" value="151.73738881078089" />
-      <entry key="H2" value="158.64912345286237" />
-      <entry key="H4" value="162.26773803744499" />
-      <entry key="D1" value="165.36989438834573" />
-      <entry key="W1" value="165.909785222512" />
+      <entry key="MS100" value="1.0002998775857697" />
+      <entry key="MS500" value="1.3089693632113113" />
+      <entry key="S2" value="3.062294810110021" />
+      <entry key="S5" value="4.644769518764797" />
+      <entry key="S10" value="5.603670219509384" />
+      <entry key="S30" value="6.503963681325548" />
+      <entry key="S60" value="7.364885719895191" />
+      <entry key="M2" value="10.328038658197686" />
+      <entry key="M5" value="25.74757581080865" />
+      <entry key="M10" value="55.81753082992477" />
+      <entry key="M15" value="83.55210965923645" />
+      <entry key="M30" value="155.09598144701133" />
+      <entry key="H1" value="263.93944786860396" />
+      <entry key="H2" value="394.4598298093343" />
+      <entry key="H4" value="508.3133306900864" />
+      <entry key="D1" value="648.207534363793" />
+      <entry key="W1" value="677.8660915813059" />
     </decayedCancelled>
     <decayedSelected>
       <entry key="MS100" value="0.0" />
-      <entry key="MS500" value="2.8975130556195727E-295" />
-      <entry key="S2" value="3.4655642806510855E-74" />
-      <entry key="S5" value="6.479097174719137E-30" />
-      <entry key="S10" value="4.056854452711282E-15" />
-      <entry key="S30" value="3.237910047403533E-5" />
-      <entry key="S60" value="0.010137704548015426" />
-      <entry key="M2" value="0.19529318598075462" />
-      <entry key="M5" value="1.2881734443133352" />
-      <entry key="M10" value="2.506203646519667" />
-      <entry key="M15" value="3.145590559568046" />
-      <entry key="M30" value="3.9597367367759486" />
-      <entry key="H1" value="4.447818307899651" />
-      <entry key="H2" value="4.715364806256708" />
-      <entry key="H4" value="4.8554757656629" />
-      <entry key="D1" value="4.975599962023712" />
-      <entry key="W1" value="4.996506541095137" />
+      <entry key="MS500" value="0.0" />
+      <entry key="S2" value="1.827588562671258E-147" />
+      <entry key="S5" value="3.033223611342177E-59" />
+      <entry key="S10" value="7.77824158063065E-30" />
+      <entry key="S30" value="3.144246885425011E-10" />
+      <entry key="S60" value="2.5075926938519678E-5" />
+      <entry key="M2" value="0.007081730823370109" />
+      <entry key="M5" value="0.2092771078882607" />
+      <entry key="M10" value="0.6517798589800593" />
+      <entry key="M15" value="0.971429505378795" />
+      <entry key="M30" value="1.5830194705295086" />
+      <entry key="H1" value="2.519948392903278" />
+      <entry key="H2" value="3.964127638568174" />
+      <entry key="H4" value="5.449580154003503" />
+      <entry key="D1" value="7.471265248241351" />
+      <entry key="W1" value="7.921415770308018" />
     </decayedSelected>
     <decayedShown>
-      <entry key="MS100" value="0.9548911913047667" />
-      <entry key="MS500" value="1.4337057808463356" />
-      <entry key="S2" value="3.5146437518674096" />
-      <entry key="S5" value="6.420633355935097" />
-      <entry key="S10" value="8.957504401948647" />
-      <entry key="S30" value="12.200857854771089" />
-      <entry key="S60" value="17.147960886631957" />
-      <entry key="M2" value="31.62563676440486" />
-      <entry key="M5" value="69.38962229066372" />
-      <entry key="M10" value="103.70815434597718" />
-      <entry key="M15" value="121.11591587602439" />
-      <entry key="M30" value="143.07225015761523" />
-      <entry key="H1" value="156.18359364783672" />
-      <entry key="H2" value="163.36363441735526" />
-      <entry key="H4" value="167.12277454360748" />
-      <entry key="D1" value="170.3454193769915" />
-      <entry key="W1" value="170.90628100927452" />
+      <entry key="MS100" value="0.9078048215272899" />
+      <entry key="MS500" value="1.2866533788510401" />
+      <entry key="S2" value="3.0518288839105328" />
+      <entry key="S5" value="4.638438017814008" />
+      <entry key="S10" value="5.599768130298944" />
+      <entry key="S30" value="6.502421105436086" />
+      <entry key="S60" value="7.364053301079824" />
+      <entry key="M2" value="10.334512854469725" />
+      <entry key="M5" value="25.955716378148118" />
+      <entry key="M10" value="56.46776241636327" />
+      <entry key="M15" value="84.52198766861258" />
+      <entry key="M30" value="156.6776553761848" />
+      <entry key="H1" value="266.4582598339204" />
+      <entry key="H2" value="398.4230517104737" />
+      <entry key="H4" value="513.76229162669" />
+      <entry key="D1" value="655.6786596577518" />
+      <entry key="W1" value="685.7874862036142" />
     </decayedShown>
   </component>
   <component name="PhpWorkspaceProjectConfiguration" interpreter_name="$USER_HOME$/.config/herd-lite/bin/php">
@@ -214,6 +248,21 @@
       <path value="$PROJECT_DIR$/laravel-app/vendor/brick/math" />
       <path value="$PROJECT_DIR$/laravel-app/vendor/psr/simple-cache" />
       <path value="$PROJECT_DIR$/laravel-app/vendor/psr/clock" />
+      <path value="$PROJECT_DIR$/laravel-app/vendor/_laravel_idea" />
+      <path value="$PROJECT_DIR$/laravel-app/vendor/php-open-source-saver/jwt-auth" />
+      <path value="$PROJECT_DIR$/laravel-app/vendor/spatie/laravel-package-tools" />
+      <path value="$PROJECT_DIR$/laravel-app/vendor/spatie/laravel-permission" />
+      <path value="$PROJECT_DIR$/laravel-app/vendor/phpseclib/phpseclib" />
+      <path value="$PROJECT_DIR$/laravel-app/vendor/namshi/jose" />
+      <path value="$PROJECT_DIR$/laravel-app/vendor/php-amqplib/php-amqplib" />
+      <path value="$PROJECT_DIR$/laravel-app/vendor/paragonie/constant_time_encoding" />
+      <path value="$PROJECT_DIR$/laravel-app/vendor/lcobucci/jwt" />
+      <path value="$PROJECT_DIR$/laravel-app/vendor/nyholm/psr7" />
+      <path value="$PROJECT_DIR$/laravel-app/vendor/sentry/sentry-laravel" />
+      <path value="$PROJECT_DIR$/laravel-app/vendor/sentry/sentry" />
+      <path value="$PROJECT_DIR$/laravel-app/vendor/jean85/pretty-package-versions" />
+      <path value="$PROJECT_DIR$/laravel-app/vendor/symfony/options-resolver" />
+      <path value="$PROJECT_DIR$/laravel-app/vendor/symfony/psr-http-message-bridge" />
     </include_path>
   </component>
   <component name="ProjectColorInfo">{
@@ -230,11 +279,13 @@
   </component>
   <component name="PropertiesComponent"><![CDATA[{
   "keyToString": {
+    "ASKED_SHARE_PROJECT_CONFIGURATION_FILES": "true",
     "ModuleVcsDetector.initialDetectionPerformed": "true",
     "RunOnceActivity.ShowReadmeOnStart": "true",
     "RunOnceActivity.git.unshallow": "true",
     "RunOnceActivity.laravel_idea.move_run_console_settings": "true",
     "RunOnceActivity.typescript.service.memoryLimit.init": "true",
+    "SHARE_PROJECT_CONFIGURATION_FILES": "true",
     "git-widget-placeholder": "main",
     "last_opened_file_path": "/home/dip-ghosh/code/circuit-breaker-implementation/url-shortener",
     "node.js.detected.package.eslint": "true",
@@ -278,7 +329,8 @@
       <option name="presentableId" value="Default" />
       <updated>1797956214268</updated>
       <workItem from="1797956215370" duration="2436000" />
-      <workItem from="1798208774276" duration="623000" />
+      <workItem from="1798208774276" duration="4905000" />
+      <workItem from="1798469513323" duration="9280000" />
     </task>
     <servers />
   </component>

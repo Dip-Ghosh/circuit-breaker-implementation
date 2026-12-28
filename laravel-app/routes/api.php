@@ -13,3 +13,6 @@ Route::prefix('v1')->group(function () {
     Route::delete('/urls/{shortCode}', [UrlShortenerController::class, 'destroy'])
         ->middleware('token_bucket:url_delete');
 });
+
+// Modular Monolith E-Commerce API routes
+require __DIR__.'/ecommerce.php';

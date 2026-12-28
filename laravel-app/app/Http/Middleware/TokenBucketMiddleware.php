@@ -11,7 +11,9 @@ class TokenBucketMiddleware
 {
     public function __construct(
         private readonly TokenBucketRateLimiter $limiter,
-    ) {}
+    )
+    {
+    }
 
     /**
      * Usage:
@@ -21,16 +23,17 @@ class TokenBucketMiddleware
     public function handle(
         Request $request,
         Closure $next,
-        string $bucket = 'demo',
-        ?int $capacity = null,
-        ?float $refillPerSecond = null,
-        ?int $cost = null,
-    ): Response {
+        string  $bucket = 'demo',
+        ?int    $capacity = null,
+        ?float  $refillPerSecond = null,
+        ?int    $cost = null,
+    ): Response
+    {
         $preset = config("rate_limiter.buckets.{$bucket}", []);
 
-        $resolvedCapacity = $capacity ?? (int) ($preset['capacity'] ?? 60);
-        $resolvedRefill = $refillPerSecond ?? (float) ($preset['refill_per_second'] ?? 1.0);
-        $resolvedCost = $cost ?? (int) ($preset['cost'] ?? 1);
+        $resolvedCapacity = $capacity ?? (int)($preset['capacity'] ?? 60);
+        $resolvedRefill = $refillPerSecond ?? (float)($preset['refill_per_second'] ?? 1.0);
+        $resolvedCost = $cost ?? (int)($preset['cost'] ?? 1);
 
         $identifier = $request->user()?->getAuthIdentifier() ?? $request->ip() ?? 'unknown';
         $key = "{$bucket}:{$identifier}";
@@ -42,7 +45,7 @@ class TokenBucketMiddleware
             cost: $resolvedCost,
         );
 
-        if (! $result->allowed) {
+        if (!$result->allowed) {
             return response()->json([
                 'error' => 'Too many requests. Rate limit exceeded.',
                 'bucket' => $bucket,

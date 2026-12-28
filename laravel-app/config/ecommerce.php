@@ -1,0 +1,64 @@
+<?php
+
+return [
+    'auth' => [
+        'access_ttl_minutes' => (int) env('JWT_TTL', 15),
+        'refresh_ttl_days' => (int) env('REFRESH_TOKEN_TTL_DAYS', 14),
+        'refresh_cookie_name' => env('REFRESH_COOKIE_NAME', 'ecom_refresh_token'),
+        'refresh_cookie_secure' => (bool) env('REFRESH_COOKIE_SECURE', env('APP_ENV', 'local') === 'production'),
+        'refresh_cookie_same_site' => env('REFRESH_COOKIE_SAMESITE', 'strict'),
+        'refresh_cookie_path' => '/api/auth',
+        'blocklist_prefix' => 'jwt:blocklist:',
+        'token_version_prefix' => 'user:token_version:',
+    ],
+
+    'cart' => [
+        'guest_cookie_name' => env('CART_SESSION_COOKIE', 'ecom_session_token'),
+        'guest_cookie_days' => (int) env('CART_COOKIE_DAYS', 30),
+        'redis_prefix' => 'cart:guest:',
+        'abandoned_hours' => (int) env('CART_ABANDONED_HOURS', 24),
+    ],
+
+    'inventory' => [
+        'reservation_ttl_seconds' => (int) env('INVENTORY_RESERVATION_TTL', 900), // 15 minutes
+        'flash_sale_prefix' => 'flash:stock:',
+        'reservation_prefix' => 'stock:hold:',
+        'product_cache_ttl_seconds' => (int) env('PRODUCT_CACHE_TTL', 300),
+        'product_lock_seconds' => (int) env('PRODUCT_LOCK_SECONDS', 5),
+    ],
+
+    'pricing' => [
+        'currency' => env('ECOM_CURRENCY', 'BDT'),
+        'tax_rate' => (float) env('ECOM_TAX_RATE', 0.05), // 5% VAT
+        'flat_shipping_fee' => (float) env('ECOM_SHIPPING_FLAT', 80.00),
+        'free_shipping_threshold' => (float) env('ECOM_FREE_SHIPPING_THRESHOLD', 2000.00),
+    ],
+
+    'payments' => [
+        'reconcile_after_minutes' => (int) env('PAYMENT_RECONCILE_MINUTES', 15),
+        'webhook_secrets' => [
+            'stripe' => env('STRIPE_WEBHOOK_SECRET', 'whsec_local_stripe_secret'),
+            'bkash' => env('BKASH_WEBHOOK_SECRET', 'whsec_local_bkash_secret'),
+            'sslcommerz' => env('SSLCOMMERZ_WEBHOOK_SECRET', 'whsec_local_ssl_secret'),
+        ],
+        'cod' => [
+            'max_order_amount' => (float) env('COD_MAX_AMOUNT', 25000.00),
+            'high_risk_score_threshold' => (int) env('COD_RISK_THRESHOLD', 70),
+        ],
+    ],
+
+    'elasticsearch' => [
+        'host' => rtrim((string) env('ELASTICSEARCH_HOST', 'http://elasticsearch:9200'), '/'),
+        'index' => env('ELASTICSEARCH_INDEX_PRODUCTS', 'ecommerce_products'),
+        'timeout' => (int) env('ELASTICSEARCH_TIMEOUT', 3),
+    ],
+
+    'roles' => [
+        'super_admin' => 'Super Admin',
+        'catalog_manager' => 'Catalog Manager',
+        'order_manager' => 'Order/Warehouse Manager',
+        'analytics_viewer' => 'Finance/Analytics Viewer',
+        'support_agent' => 'Support Agent',
+        'customer' => 'Customer',
+    ],
+];

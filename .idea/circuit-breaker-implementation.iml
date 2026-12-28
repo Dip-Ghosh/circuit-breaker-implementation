@@ -119,6 +119,21 @@
       <excludeFolder url="file://$MODULE_DIR$/laravel-app/vendor/voku/portable-ascii" />
       <excludeFolder url="file://$MODULE_DIR$/laravel-app/storage/app" />
       <excludeFolder url="file://$MODULE_DIR$/laravel-app/storage/framework" />
+      <excludeFolder url="file://$MODULE_DIR$/laravel-app/vendor/_laravel_idea" />
+      <excludeFolder url="file://$MODULE_DIR$/laravel-app/vendor/jean85/pretty-package-versions" />
+      <excludeFolder url="file://$MODULE_DIR$/laravel-app/vendor/lcobucci/jwt" />
+      <excludeFolder url="file://$MODULE_DIR$/laravel-app/vendor/namshi/jose" />
+      <excludeFolder url="file://$MODULE_DIR$/laravel-app/vendor/nyholm/psr7" />
+      <excludeFolder url="file://$MODULE_DIR$/laravel-app/vendor/paragonie/constant_time_encoding" />
+      <excludeFolder url="file://$MODULE_DIR$/laravel-app/vendor/php-amqplib/php-amqplib" />
+      <excludeFolder url="file://$MODULE_DIR$/laravel-app/vendor/php-open-source-saver/jwt-auth" />
+      <excludeFolder url="file://$MODULE_DIR$/laravel-app/vendor/phpseclib/phpseclib" />
+      <excludeFolder url="file://$MODULE_DIR$/laravel-app/vendor/sentry/sentry" />
+      <excludeFolder url="file://$MODULE_DIR$/laravel-app/vendor/sentry/sentry-laravel" />
+      <excludeFolder url="file://$MODULE_DIR$/laravel-app/vendor/spatie/laravel-package-tools" />
+      <excludeFolder url="file://$MODULE_DIR$/laravel-app/vendor/spatie/laravel-permission" />
+      <excludeFolder url="file://$MODULE_DIR$/laravel-app/vendor/symfony/options-resolver" />
+      <excludeFolder url="file://$MODULE_DIR$/laravel-app/vendor/symfony/psr-http-message-bridge" />
     </content>
     <orderEntry type="inheritedJdk" />
     <orderEntry type="sourceFolder" forTests="false" />

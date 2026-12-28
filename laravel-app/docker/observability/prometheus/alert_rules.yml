@@ -1,0 +1,76 @@
+groups:
+  - name: ecommerce_critical_alerts
+    interval: 30s
+    rules:
+      # 1. Checkout 5xx error rate > 2% for 2 minutes
+      - alert: CheckoutHighErrorRate
+        expr: |
+          (
+            sum(rate(http_requests_total{route=~".*checkout.*", status=~"5.."}[2m]))
+            /
+            clamp_min(sum(rate(http_requests_total{route=~".*checkout.*"}[2m])), 0.001)
+          ) > 0.02
+        for: 2m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "High 5xx error rate on Checkout API ({{ $value | humanizePercentage }})"
+          description: "Checkout 5xx error ratio has exceeded 2% for the last 2 minutes. Check Kibana logs (request_id) and Sentry."
+
+      # 2. RabbitMQ queue depth > 500 messages
+      - alert: RabbitMqQueueBacklog
+        expr: rabbitmq_queue_depth > 500
+        for: 2m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "RabbitMQ queue backlog on {{ $labels.queue }} ({{ $value }} messages)"
+          description: "Worker consumers may be down or lagging behind incoming events."
+
+      # 3. Dead-Letter Queue has any messages (> 0)
+      - alert: RabbitMqDeadLetterNonEmpty
+        expr: rabbitmq_queue_depth{queue=~".*\\.dlq$"} > 0
+        for: 1m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "Dead-Letter Queue {{ $labels.queue }} has {{ $value }} failed message(s)"
+          description: "Messages failed processing and were routed to DLQ. Inspect worker logs immediately."
+
+      # 4. Stuck PENDING orders older than 30 minutes
+      - alert: StuckPendingOrders
+        expr: ecommerce_stuck_pending_orders > 0
+        for: 5m
+        labels:
+          severity: warning
+          team: payments
+        annotations:
+          summary: "{{ $value }} order(s) stuck in PENDING state for > 30 minutes"
+          description: "Check payment webhooks (Stripe/bKash/SSLCommerz) and scheduler reconciliation job."
+
+      # 5. Redis memory usage > 85%
+      - alert: RedisHighMemoryUsage
+        expr: |
+          (redis_memory_used_bytes / clamp_min(redis_memory_max_bytes, 1)) > 0.85
+          and redis_memory_max_bytes > 0
+        for: 2m
+        labels:
+          severity: critical
+          team: infrastructure
+        annotations:
+          summary: "Redis memory usage above 85% ({{ $value | humanizePercentage }})"
+          description: "Risk of OOM / write failures affecting JWT blocklist, cart store, and flash-sale Lua scripts."
+
+      # 6. Spike in JWT blocklist / auth rejection hits (potential credential stuffing or token theft)
+      - alert: AuthBlocklistSpike
+        expr: sum(rate(ecommerce_auth_blocklist_hits_total[2m])) > 5
+        for: 1m
+        labels:
+          severity: warning
+          team: security
+        annotations:
+          summary: "Spike in JWT blocklist / rejected auth attempts ({{ $value | printf \"%.1f\" }}/sec)"
+          description: "Elevated rejected or revoked token activity detected. Investigate potential token theft or abuse."

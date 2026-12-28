@@ -6,9 +6,14 @@
     "keywords": ["laravel", "framework"],
     "license": "MIT",
     "require": {
-        "php": "^8.3",
+        "php": "^8.4",
         "laravel/framework": "^13.17",
-        "laravel/tinker": "^3.0"
+        "laravel/tinker": "^3.0",
+        "php-amqplib/php-amqplib": "^3.8",
+        "php-open-source-saver/jwt-auth": "^2.10",
+        "sentry/sentry-laravel": "^4.32",
+        "spatie/laravel-permission": "^8.6",
+        "ext-pdo": "*"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",

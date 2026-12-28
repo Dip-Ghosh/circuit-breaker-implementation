@@ -93,7 +93,7 @@ return [
             'url' => env('DB_URL'),
             'host' => env('DB_HOST', '127.0.0.1'),
             'port' => env('DB_PORT', '5432'),
-            'database' => env('DB_DATABASE', 'laravel'),
+            'database' => env('DB_DATABASE', 'core_db'),
             'username' => env('DB_USERNAME', 'root'),
             'password' => env('DB_PASSWORD', ''),
             'charset' => env('DB_CHARSET', 'utf8'),
@@ -101,6 +101,46 @@ return [
             'prefix_indexes' => true,
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+        ],
+
+        /*
+         * Isolated Catalog Database (catalog_db)
+         * Stores products, categories, SKU variants, and JSONB attributes.
+         */
+        'catalog' => [
+            'driver' => env('DB_CATALOG_CONNECTION', env('DB_CONNECTION', 'pgsql') === 'sqlite' ? 'sqlite' : 'pgsql'),
+            'url' => env('DB_CATALOG_URL'),
+            'host' => env('DB_CATALOG_HOST', env('DB_HOST', '127.0.0.1')),
+            'port' => env('DB_CATALOG_PORT', env('DB_PORT', '5432')),
+            'database' => env('DB_CATALOG_DATABASE', env('DB_CONNECTION', 'pgsql') === 'sqlite' ? database_path('catalog.sqlite') : 'catalog_db'),
+            'username' => env('DB_CATALOG_USERNAME', env('DB_USERNAME', 'root')),
+            'password' => env('DB_CATALOG_PASSWORD', env('DB_PASSWORD', '')),
+            'charset' => env('DB_CHARSET', 'utf8'),
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'search_path' => 'public',
+            'sslmode' => env('DB_SSLMODE', 'prefer'),
+            'foreign_key_constraints' => env('DB_FOREIGN_KEYS', true),
+        ],
+
+        /*
+         * Isolated Analytics Data Warehouse (analytics_dw)
+         * Star-schema fact & dimension tables for BI/Executive reporting.
+         */
+        'analytics' => [
+            'driver' => env('DB_ANALYTICS_CONNECTION', env('DB_CONNECTION', 'pgsql') === 'sqlite' ? 'sqlite' : 'pgsql'),
+            'url' => env('DB_ANALYTICS_URL'),
+            'host' => env('DB_ANALYTICS_HOST', env('DB_HOST', '127.0.0.1')),
+            'port' => env('DB_ANALYTICS_PORT', env('DB_PORT', '5432')),
+            'database' => env('DB_ANALYTICS_DATABASE', env('DB_CONNECTION', 'pgsql') === 'sqlite' ? database_path('analytics.sqlite') : 'analytics_dw'),
+            'username' => env('DB_ANALYTICS_USERNAME', env('DB_USERNAME', 'root')),
+            'password' => env('DB_ANALYTICS_PASSWORD', env('DB_PASSWORD', '')),
+            'charset' => env('DB_CHARSET', 'utf8'),
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'search_path' => 'public',
+            'sslmode' => env('DB_SSLMODE', 'prefer'),
+            'foreign_key_constraints' => env('DB_FOREIGN_KEYS', true),
         ],
 
         'sqlsrv' => [

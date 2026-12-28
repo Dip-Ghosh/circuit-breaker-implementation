@@ -9,3 +9,8 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('urls:prune-expired')->hourly();
+
+// E-Commerce scheduled maintenance jobs
+Schedule::command('ecommerce:reconcile-payments')->everyFifteenMinutes()->withoutOverlapping();
+Schedule::command('ecommerce:prune-expired-tokens')->hourly()->withoutOverlapping();
+Schedule::command('ecommerce:mark-abandoned-carts')->hourly()->withoutOverlapping();

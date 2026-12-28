@@ -12,7 +12,7 @@ return [
     |
     */
 
-    'driver' => env('RATE_LIMITER_DRIVER', 'redis'),
+    'driver' => env('redis', 'RATE_LIMITER_DRIVER'),
 
     'redis_connection' => env('RATE_LIMITER_REDIS_CONNECTION', 'default'),
 
@@ -63,7 +63,7 @@ return [
             'cost' => 1,
         ],
         'demo' => [
-            'capacity' => 5,
+            'capacity' => 2,
             'refill_per_second' => 0.5, // Refills 1 token every 2 seconds
             'cost' => 1,
         ],

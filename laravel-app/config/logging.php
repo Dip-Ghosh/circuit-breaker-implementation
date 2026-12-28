@@ -73,6 +73,16 @@ return [
             'replace_placeholders' => true,
         ],
 
+        // Structured JSON log file (redacted secrets) ingested by Fluent Bit -> Elasticsearch logs-laravel-*
+        'json_file' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/laravel-json.log'),
+            'level' => env('LOG_LEVEL', 'info'),
+            'max_files' => env('LOG_DAILY_DAYS', 7),
+            'tap' => [\App\Modules\Observability\Logging\JsonLogTap::class],
+            'replace_placeholders' => true,
+        ],
+
         'monthly' => [
             'driver' => 'monthly',
             'path' => storage_path('logs/laravel.log'),

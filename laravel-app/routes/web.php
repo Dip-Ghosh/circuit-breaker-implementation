@@ -2,11 +2,19 @@
 
 use App\Http\Controllers\DemoController;
 use App\Http\Controllers\UrlShortenerController;
+use App\Modules\Observability\Controllers\MetricsController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
     return view('welcome');
 });
+
+// Prometheus metrics scrape endpoint
+Route::get('/metrics', MetricsController::class);
+
+// Vue 3 E-Commerce Storefront & Admin Dashboard SPAs (separate layouts)
+Route::view('/store/{any?}', 'ecommerce')->where('any', '.*');
+Route::view('/admin/{any?}', 'ecommerce')->where('any', '.*');
 
 // Circuit breaker & rate limiter demo routes (all GET, so no CSRF setup is needed)
 Route::prefix('demo')->group(function () {
