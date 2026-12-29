@@ -100,7 +100,7 @@ CMD ["php-fpm"]
 # -----------------------------------------------------------------------------
 # web: Nginx serving static assets and proxying PHP to the app service
 # -----------------------------------------------------------------------------
-FROM nginx:1.27-alpine AS web
+FROM nginx:1.31-alpine AS web
 # Rendered to /etc/nginx/conf.d/default.conf by the image's envsubst step.
 ENV NGINX_ENVSUBST_FILTER=^NGINX_ \
     NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 \
