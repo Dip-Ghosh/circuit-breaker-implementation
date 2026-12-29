@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\Observability\Logging\JsonLogTap;
 use Monolog\Handler\NullHandler;
 use Monolog\Handler\StreamHandler;
 use Monolog\Handler\SyslogUdpHandler;
@@ -79,7 +80,7 @@ return [
             'path' => storage_path('logs/laravel-json.log'),
             'level' => env('LOG_LEVEL', 'info'),
             'max_files' => env('LOG_DAILY_DAYS', 7),
-            'tap' => [\App\Modules\Observability\Logging\JsonLogTap::class],
+            'tap' => [JsonLogTap::class],
             'replace_placeholders' => true,
         ],
 

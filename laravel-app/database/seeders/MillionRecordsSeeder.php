@@ -13,8 +13,9 @@ class MillionRecordsSeeder extends Seeder
         // Use your catalog connection if defined, otherwise default pgsql
         $connection = config('database.connections.catalog') ? 'catalog' : config('database.default');
 
-        if (!Schema::connection($connection)->hasTable('products')) {
+        if (! Schema::connection($connection)->hasTable('products')) {
             $this->command?->error("Table 'products' not found on connection '{$connection}'.");
+
             return;
         }
 
@@ -25,15 +26,15 @@ class MillionRecordsSeeder extends Seeder
         $selectExprs = [];
 
         $map = [
-            'name'        => "'Product ' || i",
-            'slug'        => "'product-' || i",
-            'sku'         => "'SKU-' || lpad(i::text, 7, '0')",
-            'price'       => "round((random() * 490 + 10)::numeric, 2)",
-            'stock'       => "(random() * 500)::int",
+            'name' => "'Product ' || i",
+            'slug' => "'product-' || i",
+            'sku' => "'SKU-' || lpad(i::text, 7, '0')",
+            'price' => 'round((random() * 490 + 10)::numeric, 2)',
+            'stock' => '(random() * 500)::int',
             'description' => "'Bulk generated description for product ' || i",
-            'is_active'   => "true",
-            'created_at'  => "NOW() - (random() * interval '365 days')",
-            'updated_at'  => "NOW()",
+            'is_active' => 'true',
+            'created_at' => "NOW() - (random() * interval '365 days')",
+            'updated_at' => 'NOW()',
         ];
 
         foreach ($map as $col => $expr) {
@@ -45,6 +46,7 @@ class MillionRecordsSeeder extends Seeder
 
         if (empty($insertCols)) {
             $this->command?->error('No matching columns found on products table.');
+
             return;
         }
 

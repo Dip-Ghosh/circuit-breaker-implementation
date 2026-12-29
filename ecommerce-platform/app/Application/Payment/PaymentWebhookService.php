@@ -9,7 +9,9 @@ use App\Domain\Shared\Exceptions\ShopException;
 use App\Infrastructure\Messaging\RabbitMqPublisher;
 use App\Models\Order;
 use App\Models\Payment;
+use App\Models\Product;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Server-to-server webhook processor for Stripe, bKash, and SSLCommerz.
@@ -74,6 +76,21 @@ class PaymentWebhookService
                 ];
             }
 
+            // Money arrived after the order had already failed and its stock was
+            // released. Do not quietly mark it paid: someone must refund it or
+            // re-open the order by hand.
+            if ($payment->status === 'FAILED'
+                && $order->status !== OrderStatus::PENDING->value
+                && in_array($eventStatus, $successEvents, true)) {
+                Log::warning('Payment succeeded after its order failed: refund or re-open it by hand', [
+                    'order_number' => $order->order_number,
+                    'payment_id' => $payment->id,
+                ]);
+                $payment->update(['provider_payload' => $payload]);
+
+                return ['status' => 'needs_review', 'order_number' => $order->order_number, 'order_status' => $order->status];
+            }
+
             if (in_array($eventStatus, $successEvents, true)) {
                 $payment->update([
                     'status' => 'CAPTURED',
@@ -132,7 +149,20 @@ class PaymentWebhookService
      */
     public function buildOrderPlacedPayload(Order $order): array
     {
-        $order->loadMissing(['items', 'shipments.items', 'user']);
+        $order->loadMissing(['items', 'shipments.items', 'shipments.warehouse', 'user']);
+
+        // Category and brand live in the MongoDB catalogue. If it cannot be
+        // read, the sale still loads; only those two columns stay empty.
+        $products = collect();
+        try {
+            $products = Product::query()
+                ->with('category')
+                ->whereIn('id', $order->items->pluck('product_id')->map(fn ($id) => (int) $id)->unique()->values()->all())
+                ->get()
+                ->keyBy('id');
+        } catch (\Throwable $e) {
+            Log::warning('Catalogue unavailable while building order.placed', ['error' => $e->getMessage()]);
+        }
 
         return [
             'order_id' => $order->id,
@@ -148,10 +178,11 @@ class PaymentWebhookService
             'shipping_total' => (float) $order->shipping_total,
             'grand_total' => (float) $order->grand_total,
             'occurred_at' => ($order->confirmed_at ?? $order->created_at ?? now())->toIso8601String(),
-            'items' => $order->items->map(function ($item) use ($order) {
-                $warehouseId = $order->shipments
-                    ->first(fn ($s) => $s->items->contains('order_item_id', $item->id))
-                    ?->warehouse_id;
+            'items' => $order->items->map(function ($item) use ($order, $products) {
+                $shipment = $order->shipments
+                    ->first(fn ($s) => $s->items->contains('order_item_id', $item->id));
+                $warehouseId = $shipment?->warehouse_id;
+                $product = $products->get((int) $item->product_id);
 
                 return [
                     'order_item_id' => $item->id,
@@ -159,7 +190,14 @@ class PaymentWebhookService
                     'product_variant_id' => $item->product_variant_id,
                     'sku' => $item->sku,
                     'product_name' => $item->product_name,
-                    'warehouse_id' => $warehouseId,
+                    'category_name' => $product?->category?->name,
+                'brand' => $product?->brand,
+                'warehouse_id' => $warehouseId,
+                'warehouse' => $shipment?->warehouse ? [
+                    'code' => $shipment->warehouse->code,
+                    'name' => $shipment->warehouse->name,
+                    'city' => $shipment->warehouse->city,
+                ] : null,
                     'quantity' => $item->quantity,
                     'unit_price' => (float) $item->unit_price,
                     'gross_amount' => (float) $item->line_subtotal,

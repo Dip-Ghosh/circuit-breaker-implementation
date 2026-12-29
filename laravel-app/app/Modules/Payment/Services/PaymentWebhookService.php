@@ -55,15 +55,26 @@ class PaymentWebhookService
             throw new RuntimeException('Matching payment record not found.', 404);
         }
 
-        // Idempotent replay protection: if already captured/failed, acknowledge cleanly
-        if ($payment->status === 'CAPTURED' && in_array($eventStatus, ['SUCCEEDED', 'PAID', 'CAPTURED', 'COMPLETED'], true)) {
-            return ['status' => 'already_processed', 'order_status' => $payment->order->status];
-        }
+        $successEvents = ['SUCCEEDED', 'PAID', 'CAPTURED', 'COMPLETED'];
+        $failureEvents = ['FAILED', 'CANCELLED', 'DECLINED'];
 
-        return DB::transaction(function () use ($payment, $eventStatus, $payload, $providerRef) {
+        return DB::transaction(function () use ($payment, $eventStatus, $payload, $providerRef, $successEvents, $failureEvents) {
+            // Lock the order, then re-read the payment under that lock, so two
+            // webhooks for one payment are applied one after the other.
             $order = Order::with(['items', 'shipments.items.orderItem'])->lockForUpdate()->findOrFail($payment->order_id);
+            $payment = Payment::lockForUpdate()->findOrFail($payment->id);
 
-            if (in_array($eventStatus, ['SUCCEEDED', 'PAID', 'CAPTURED', 'COMPLETED'], true)) {
+            // Providers retry and deliver out of order. Once money is captured, a
+            // repeat success is a no-op, and a late failure must not undo the capture.
+            if ($payment->status === 'CAPTURED' && in_array($eventStatus, [...$successEvents, ...$failureEvents], true)) {
+                return [
+                    'status' => in_array($eventStatus, $successEvents, true) ? 'already_processed' : 'ignored_after_capture',
+                    'order_number' => $order->order_number,
+                    'order_status' => $order->status,
+                ];
+            }
+
+            if (in_array($eventStatus, $successEvents, true)) {
                 $payment->update([
                     'status' => 'CAPTURED',
                     'provider_reference' => $providerRef ?: $payment->provider_reference,
@@ -80,7 +91,7 @@ class PaymentWebhookService
                 return ['status' => 'confirmed', 'order_number' => $order->order_number, 'order_status' => $order->status];
             }
 
-            if (in_array($eventStatus, ['FAILED', 'CANCELLED', 'DECLINED'], true)) {
+            if (in_array($eventStatus, $failureEvents, true)) {
                 $payment->update([
                     'status' => 'FAILED',
                     'provider_payload' => $payload,

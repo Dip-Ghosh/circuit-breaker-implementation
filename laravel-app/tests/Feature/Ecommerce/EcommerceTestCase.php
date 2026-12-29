@@ -11,6 +11,8 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Redis;
+use Illuminate\Support\Str;
 use PHPOpenSourceSaver\JWTAuth\Facades\JWTAuth;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
@@ -26,6 +28,7 @@ abstract class EcommerceTestCase extends TestCase
             app('tymon.jwt')->unsetToken();
         }
     }
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -51,6 +54,12 @@ abstract class EcommerceTestCase extends TestCase
         DB::purge('analytics');
 
         Config::set('cache.default', 'array');
+
+        // Flash-sale stock uses Redis directly when it is reachable (the dev
+        // stack). A fresh key prefix per test keeps runs from seeing each
+        // other's counters and holds.
+        Config::set('database.redis.options.prefix', 'phpunit:'.Str::random(10).':');
+        Redis::purge();
         Config::set('rabbitmq.enabled', false);
         Config::set('jwt.secret', 'test-jwt-secret-key-for-phpunit-32-chars-minimum');
         Config::set('ecommerce.auth.refresh_cookie_secure', false);

@@ -7,6 +7,7 @@ use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Sentry\State\Scope;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -38,7 +39,7 @@ class AssignRequestId
         // Attach Sentry scope metadata safely without forcing premature guard resolution
         if (app()->bound('sentry')) {
             try {
-                \Sentry\configureScope(function (\Sentry\State\Scope $scope) use ($requestId, $request): void {
+                \Sentry\configureScope(function (Scope $scope) use ($requestId, $request): void {
                     $scope->setTag('request_id', $requestId);
                     $scope->setExtra('route', $request->path());
                 });
@@ -57,7 +58,7 @@ class AssignRequestId
             try {
                 $user = $request->user('api');
                 if ($user) {
-                    \Sentry\configureScope(function (\Sentry\State\Scope $scope) use ($user): void {
+                    \Sentry\configureScope(function (Scope $scope) use ($user): void {
                         $scope->setUser([
                             'id' => (string) $user->id,
                             'email' => $user->email,

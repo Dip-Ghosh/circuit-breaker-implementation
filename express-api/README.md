@@ -54,3 +54,10 @@ curl -X POST http://localhost:3000/api/v1/urls \
 curl -i http://localhost:3000/sd-guide
 curl http://localhost:3000/api/v1/urls/sd-guide/analytics
 ```
+
+## Test
+
+```bash
+npm test           # node:test tests, no server needed
+npm run lint       # syntax check
+```

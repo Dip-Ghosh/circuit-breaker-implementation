@@ -4,6 +4,7 @@ namespace App\Application\Order;
 
 use App\Application\Cart\PricingService;
 use App\Application\Inventory\InventoryService;
+use App\Application\Payment\PaymentService;
 use App\Application\Payment\PaymentWebhookService;
 use App\Domain\Order\Enums\OrderStatus;
 use App\Domain\Payment\Services\CodRiskScorer;
@@ -44,6 +45,7 @@ class CheckoutService
         private readonly InventoryService $inventoryService,
         private readonly CodRiskScorer $codRiskScorer,
         private readonly PaymentWebhookService $webhookService,
+        private readonly PaymentService $paymentService,
         private readonly RabbitMqPublisher $publisher,
         private readonly PrometheusMetricsService $metrics,
     ) {}
@@ -72,9 +74,10 @@ class CheckoutService
 
         $allocations = [];
         $placedOrder = null;
+        $convertedCart = null;
 
         try {
-            $responseBody = DB::transaction(function () use ($user, $idempotencyKey, $input, &$allocations, &$placedOrder) {
+            $responseBody = DB::transaction(function () use ($user, $idempotencyKey, $input, &$allocations, &$placedOrder, &$convertedCart) {
                 $cart = Cart::with('items')
                     ->where('user_id', $user->id)
                     ->where('status', 'active')
@@ -208,6 +211,13 @@ class CheckoutService
                 ]);
 
                 $cart->update(['status' => 'converted']);
+                $convertedCart = [
+                    'cart_id' => $cart->id,
+                    'customer_id' => $user->id,
+                    'item_count' => (int) collect($pricing['items'])->sum('quantity'),
+                    'estimated_value' => (float) $pricing['subtotal'],
+                    'occurred_at' => now()->toIso8601String(),
+                ];
 
                 $order->load(['items', 'shipments.warehouse:id,code,name,city', 'shipments.items', 'payments']);
 
@@ -224,6 +234,8 @@ class CheckoutService
                         'provider_reference' => $payment->provider_reference,
                         'status' => $payment->status,
                         'amount' => (float) $payment->amount,
+                        // Online orders: send the shopper here to pay.
+                        'redirect_url' => $this->paymentService->redirectUrlFor($order, $payment),
                     ],
                 ];
             });
@@ -237,6 +249,9 @@ class CheckoutService
             // Publish only once the order is durable, so consumers never see an order that was rolled back.
             if ($placedOrder?->status === OrderStatus::CONFIRMED->value) {
                 $this->publisher->publish('order.placed', $this->webhookService->buildOrderPlacedPayload($placedOrder));
+            }
+            if ($convertedCart !== null) {
+                $this->publisher->publish('cart.converted', $convertedCart);
             }
 
             return ['http_code' => 201, 'body' => $responseBody, 'replayed' => false];

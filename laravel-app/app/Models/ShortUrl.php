@@ -7,7 +7,9 @@ use Illuminate\Database\Eloquent\Model;
 class ShortUrl extends Model
 {
     protected $primaryKey = 'short_code';
+
     public $incrementing = false;
+
     protected $keyType = 'string';
 
     protected $fillable = [

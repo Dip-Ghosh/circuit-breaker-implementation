@@ -20,9 +20,10 @@ use App\Modules\Order\Models\ShipmentItem;
 use App\Modules\Payment\Models\Payment;
 use App\Modules\Payment\Services\CodRiskScorer;
 use App\Modules\Payment\Services\PaymentWebhookService;
+use App\Modules\Shared\Exceptions\ShopException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -33,7 +34,8 @@ use Throwable;
  * - Atomic coupon redemption with single-use / first-order enforcement.
  * - COD fraud risk scoring.
  * - Saga rollback compensation if any downstream step fails after stock deduction.
- * - Publishes `order.placed` to RabbitMQ for async notifications + Analytics ETL.
+ * - Publishes `order.placed` to RabbitMQ after commit for async notifications + Analytics ETL.
+ * - A failed or abandoned attempt frees its Idempotency-Key for a retry.
  */
 class CheckoutService
 {
@@ -59,37 +61,20 @@ class CheckoutService
             'coupon_code' => $input['coupon_code'] ?? null,
         ]));
 
-        // Check existing idempotency record
-        $existingKey = IdempotencyKey::where('key', $idempotencyKey)->where('scope', 'checkout')->first();
-        if ($existingKey) {
-            if ($existingKey->request_hash !== $requestHash) {
-                throw new RuntimeException('Idempotency-Key reused with different request payload.', 422);
-            }
-            if ($existingKey->status === 'completed' && is_array($existingKey->response_body)) {
-                return [
-                    'http_code' => $existingKey->response_code ?? 200,
-                    'body' => $existingKey->response_body,
-                    'replayed' => true,
-                ];
-            }
-            if ($existingKey->status === 'processing') {
-                throw new RuntimeException('Checkout request with this Idempotency-Key is already processing.', 409);
-            }
+        $idemRecord = $this->claimIdempotencyKey($user, $idempotencyKey, $requestHash);
+        if ($idemRecord instanceof IdempotencyKey && $idemRecord->status === 'completed') {
+            return [
+                'http_code' => $idemRecord->response_code ?? 200,
+                'body' => $idemRecord->response_body,
+                'replayed' => true,
+            ];
         }
 
-        $idemRecord = IdempotencyKey::create([
-            'key' => $idempotencyKey,
-            'user_id' => $user->id,
-            'scope' => 'checkout',
-            'request_hash' => $requestHash,
-            'status' => 'processing',
-            'expires_at' => now()->addHours(24),
-        ]);
-
         $allocations = [];
+        $placedOrder = null;
 
         try {
-            $responseBody = DB::transaction(function () use ($user, $idempotencyKey, $input, &$allocations) {
+            $responseBody = DB::transaction(function () use ($user, $idempotencyKey, $input, &$allocations, &$placedOrder) {
                 $cart = Cart::with('items')
                     ->where('user_id', $user->id)
                     ->where('status', 'active')
@@ -97,18 +82,18 @@ class CheckoutService
                     ->first();
 
                 if (! $cart || $cart->items->isEmpty()) {
-                    throw new RuntimeException('Your shopping cart is empty.', 422);
+                    throw new ShopException('Your shopping cart is empty.', 422);
                 }
 
                 $couponCode = $input['coupon_code'] ?? $cart->coupon_code;
                 $pricing = $this->pricingService->calculate($cart->items, $couponCode, $user->id);
 
                 if (empty($pricing['items'])) {
-                    throw new RuntimeException('No purchasable items remain in your cart.', 422);
+                    throw new ShopException('No purchasable items remain in your cart.', 422);
                 }
 
                 if ($couponCode && $pricing['coupon_error']) {
-                    throw new RuntimeException($pricing['coupon_error'], 422);
+                    throw new ShopException($pricing['coupon_error'], 422);
                 }
 
                 // COD Fraud / Risk Check
@@ -117,7 +102,7 @@ class CheckoutService
                     $risk = $this->codRiskScorer->evaluate($user, (float) $pricing['grand_total'], $input['shipping_address']);
                     $codRiskScore = $risk['score'];
                     if (! $risk['allowed']) {
-                        throw new RuntimeException(
+                        throw new ShopException(
                             'Cash on Delivery is unavailable for this order (risk check failed: '.implode(' ', $risk['flags']).'). Please pay online.',
                             422
                         );
@@ -191,7 +176,7 @@ class CheckoutService
                 if (! empty($pricing['coupon'])) {
                     $coupon = Coupon::lockForUpdate()->find($pricing['coupon']['id']);
                     if (! $coupon || ($coupon->usage_limit !== null && $coupon->used_count >= $coupon->usage_limit)) {
-                        throw new RuntimeException('Coupon usage limit was just reached.', 422);
+                        throw new ShopException('Coupon usage limit was just reached.', 422);
                     }
                     $coupon->increment('used_count');
                     CouponUsage::create([
@@ -226,9 +211,7 @@ class CheckoutService
 
                 $order->load(['items', 'shipments.warehouse:id,code,name,city', 'shipments.items', 'payments']);
 
-                if ($order->status === OrderStatus::CONFIRMED->value) {
-                    $this->publisher->publish('order.placed', $this->webhookService->buildOrderPlacedPayload($order));
-                }
+                $placedOrder = $order;
 
                 $this->metrics->incrementOrderPlaced($input['payment_method']);
 
@@ -251,12 +234,65 @@ class CheckoutService
                 'response_body' => $responseBody,
             ]);
 
+            // Publish only once the order is durable, so consumers never see an order that was rolled back.
+            if ($placedOrder?->status === OrderStatus::CONFIRMED->value) {
+                $this->publisher->publish('order.placed', $this->webhookService->buildOrderPlacedPayload($placedOrder));
+            }
+
             return ['http_code' => 201, 'body' => $responseBody, 'replayed' => false];
         } catch (Throwable $e) {
+            // A failed attempt changed nothing, so the shopper may retry with the same key.
             $idemRecord->update(['status' => 'failed']);
 
-            // Explicit Saga rollback only if allocations were committed outside transaction
             throw $e;
         }
+    }
+
+    /**
+     * Claims the key for this attempt. Returns the completed record for a replay,
+     * or the record now marked "processing" for a fresh or retryable attempt.
+     */
+    private function claimIdempotencyKey(User $user, string $key, string $requestHash): IdempotencyKey
+    {
+        return DB::transaction(function () use ($user, $key, $requestHash) {
+            $record = IdempotencyKey::where('key', $key)->where('scope', 'checkout')->lockForUpdate()->first();
+
+            if (! $record) {
+                try {
+                    return DB::transaction(fn () => IdempotencyKey::create([
+                        'key' => $key,
+                        'user_id' => $user->id,
+                        'scope' => 'checkout',
+                        'request_hash' => $requestHash,
+                        'status' => 'processing',
+                        'expires_at' => now()->addHours(24),
+                    ]));
+                } catch (UniqueConstraintViolationException) {
+                    // Another request claimed the key between our read and insert.
+                    throw new ShopException('Checkout request with this Idempotency-Key is already processing.', 409);
+                }
+            }
+
+            if ((int) $record->user_id !== (int) $user->id || $record->request_hash !== $requestHash) {
+                throw new ShopException('Idempotency-Key reused with different request payload.', 422);
+            }
+
+            if ($record->status === 'completed' && is_array($record->response_body)) {
+                return $record;
+            }
+
+            $staleAfter = (int) config('ecommerce.checkout.processing_timeout_seconds', 120);
+            $isStale = $record->status === 'processing' && $record->updated_at?->lt(now()->subSeconds($staleAfter));
+
+            if ($record->status === 'processing' && ! $isStale) {
+                throw new ShopException('Checkout request with this Idempotency-Key is already processing.', 409);
+            }
+
+            // failed, or a processing attempt that died: take the key over for this retry.
+            $record->forceFill(['status' => 'processing', 'response_code' => null, 'response_body' => null])->save();
+            $record->touch();
+
+            return $record;
+        });
     }
 }

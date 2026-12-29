@@ -23,7 +23,9 @@ use Throwable;
 class CircuitBreaker
 {
     public const CLOSED = 'closed';
+
     public const OPEN = 'open';
+
     public const HALF_OPEN = 'half-open';
 
     public function __construct(
@@ -31,8 +33,7 @@ class CircuitBreaker
         private readonly int $failureThreshold = 5,
         private readonly int $windowSeconds = 60,
         private readonly int $openSeconds = 30,
-    ) {
-    }
+    ) {}
 
     /**
      * Run $action through the breaker.

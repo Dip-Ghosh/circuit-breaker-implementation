@@ -8,6 +8,7 @@ import { useUiStore } from '../../stores/ui';
 import OrderSummary from '../../components/OrderSummary.vue';
 import AppIcon from '../../components/AppIcon.vue';
 import { errorMessage, money } from '../../lib/format';
+import { goToPayment } from '../../lib/payment';
 
 const auth = useAuthStore();
 const cart = useCartStore();
@@ -63,6 +64,10 @@ const placeOrder = async () => {
 
         cart.reset();
         cart.fetchCart().catch(() => {});
+        if (data.payment?.redirect_url) {
+            await goToPayment(router, data.payment.redirect_url);
+            return;
+        }
         router.replace({ name: 'store.order', params: { orderNumber: data.order.order_number }, query: { placed: '1' } });
     } catch (error) {
         errors.value = error.response?.data?.errors ?? {};
@@ -145,7 +150,7 @@ const fieldError = (name) => errors.value[`shipping_address.${name}`]?.[0] ?? er
                 </ul>
                 <OrderSummary :pricing="cart.pricing" />
                 <button type="submit" class="btn btn-primary mt-5 w-full" :disabled="!canPlace" data-testid="place-order">
-                    {{ placing ? 'Placing your order…' : `Place order · ${money(cart.pricing.grand_total)}` }}
+                    {{ placing ? 'Placing your order…' : `${form.payment_method === 'cod' ? 'Place order' : 'Continue to payment'} · ${money(cart.pricing.grand_total)}` }}
                 </button>
                 <p class="mt-2 text-center text-xs text-slate-500">Prices are checked again when you place the order.</p>
             </aside>

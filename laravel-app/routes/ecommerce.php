@@ -35,10 +35,12 @@ Route::prefix('auth')->group(function () {
 
 // 2. Public Catalog, Elasticsearch 8 & pgvector Semantic Search Module
 Route::prefix('catalog')->group(function () {
+    Route::get('/home', [CatalogController::class, 'home']);
     Route::get('/categories', [CatalogController::class, 'categories']);
     Route::get('/products', [CatalogController::class, 'index']);
     Route::post('/semantic-search', [CatalogController::class, 'semanticSearch']);
     Route::get('/products/{slug}', [CatalogController::class, 'show']);
+    Route::get('/products/{slug}/related', [CatalogController::class, 'related']);
     Route::get('/products/{slug}/similar', [CatalogController::class, 'similar']);
 });
 
@@ -52,7 +54,8 @@ Route::post('/flash-sales/variants/{variantId}/reserve', [InventoryController::c
 Route::prefix('cart')->group(function () {
     Route::get('/', [CartController::class, 'show']);
     Route::post('/items', [CartController::class, 'addItem']);
-    Route::patch('/items/{variantId}', [CartController::class, 'updateItem']);
+    Route::patch('/items/{variantId}', [CartController::class, 'updateItem'])->whereNumber('variantId');
+    Route::delete('/items/{variantId}', [CartController::class, 'removeItem'])->whereNumber('variantId');
     Route::post('/coupon', [CartController::class, 'applyCoupon']);
 });
 

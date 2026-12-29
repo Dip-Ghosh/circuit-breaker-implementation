@@ -79,6 +79,12 @@ return [
             'refill_per_second' => 5 / 60,
             'cost' => 1,
         ],
+        // Starting and completing online payments, per user.
+        'payments' => [
+            'capacity' => 20,
+            'refill_per_second' => 20 / 60,
+            'cost' => 1,
+        ],
         // Gateway callbacks are keyed by the gateway's IP.
         'webhooks' => [
             'capacity' => 300,

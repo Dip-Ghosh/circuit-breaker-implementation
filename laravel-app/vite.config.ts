@@ -25,6 +25,11 @@ export default defineConfig({
         }),
         tailwindcss(),
     ]),
+    test: {
+        environment: 'jsdom',
+        include: ['resources/js/**/*.test.js'],
+        restoreMocks: true,
+    },
     server: {
         watch: {
             ignored: ['**/storage/framework/views/**'],

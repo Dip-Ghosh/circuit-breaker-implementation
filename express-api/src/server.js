@@ -442,6 +442,11 @@ app.get('/:shortCode', redirectLimiter, async (req, res) => {
   return res.redirect(302, record.longUrl);
 });
 
-app.listen(PORT, () => {
-  console.log(`Express API listening on ${BASE_URL}`);
-});
+// Only listen when run directly (`node src/server.js`), so tests can import the app.
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`Express API listening on ${BASE_URL}`);
+  });
+}
+
+module.exports = { app };

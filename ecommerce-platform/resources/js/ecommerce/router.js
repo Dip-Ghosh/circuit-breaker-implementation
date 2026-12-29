@@ -19,6 +19,7 @@ const routes = [
             { path: 'cart', name: 'store.cart', component: () => import('./views/store/CartView.vue'), meta: { title: 'Your cart' } },
             { path: 'checkout', name: 'store.checkout', component: () => import('./views/store/CheckoutView.vue'), meta: { requiresAuth: true, title: 'Checkout' } },
             { path: 'orders', name: 'store.orders', component: () => import('./views/store/OrdersView.vue'), meta: { requiresAuth: true, title: 'Your orders' } },
+            { path: 'pay/:reference', name: 'store.pay', component: () => import('./views/store/PaymentView.vue'), meta: { requiresAuth: true, title: 'Payment' } },
             { path: 'orders/:orderNumber', name: 'store.order', component: () => import('./views/store/OrderView.vue'), meta: { requiresAuth: true, title: 'Order' } },
             { path: 'login', name: 'store.login', component: () => import('./views/store/LoginView.vue'), meta: { guestOnly: true, title: 'Sign in' } },
             { path: 'register', name: 'store.register', component: () => import('./views/store/RegisterView.vue'), meta: { guestOnly: true, title: 'Create account' } },

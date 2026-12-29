@@ -13,7 +13,7 @@ class JsonLogTap
 {
     public function __invoke(Logger $logger): void
     {
-        $processor = new RedactSensitiveDataProcessor();
+        $processor = new RedactSensitiveDataProcessor;
         $formatter = new JsonFormatter(JsonFormatter::BATCH_MODE_NEWLINES, true);
 
         foreach ($logger->getHandlers() as $handler) {

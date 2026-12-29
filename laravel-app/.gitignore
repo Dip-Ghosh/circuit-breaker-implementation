@@ -25,3 +25,6 @@ _ide_helper.php
 Homestead.json
 Homestead.yaml
 Thumbs.db
+/e2e/.results
+/e2e/.report
+/e2e/screenshots

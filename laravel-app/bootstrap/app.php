@@ -3,6 +3,7 @@
 use App\Http\Middleware\TokenBucketMiddleware;
 use App\Modules\Auth\Middleware\CheckJwtBlocklist;
 use App\Modules\Observability\Middleware\AssignRequestId;
+use App\Modules\Shared\Exceptions\ShopException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -33,5 +34,8 @@ return Application::configure(basePath: dirname(__DIR__))
         Integration::handles($exceptions);
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api', 'api/*') || $request->expectsJson(),
+        );
+        $exceptions->render(
+            fn (ShopException $e) => response()->json(['message' => $e->getMessage()], $e->status()),
         );
     })->create();

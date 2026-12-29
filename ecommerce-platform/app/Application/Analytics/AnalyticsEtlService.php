@@ -13,7 +13,8 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Idempotent Star-Schema ETL Loader targeting `analytics_dw` (`analytics` connection).
- * Triggered asynchronously by the dedicated RabbitMQ `analytics-etl` worker.
+ * Fed by the RabbitMQ `analytics-etl` worker, by the same handlers in-process
+ * when RabbitMQ is off, and by `ecommerce:analytics-backfill`.
  */
 class AnalyticsEtlService
 {
@@ -26,6 +27,8 @@ class AnalyticsEtlService
             'order.placed' => $this->loadOrderPlaced($eventPayload),
             'order.status_changed' => $this->updateOrderStatus($eventPayload),
             'payment.refunded' => $this->applyRefund($eventPayload),
+            'cart.created' => $this->loadCartEvent('created', $eventPayload),
+            'cart.converted' => $this->loadCartEvent('converted', $eventPayload),
             default => null,
         };
     }
@@ -54,17 +57,28 @@ class AnalyticsEtlService
         $isNewOrderFact = ! FactSale::where('order_id', (int) $payload['order_id'])->exists();
 
         foreach (($payload['items'] ?? []) as $item) {
+            // Keep a known category or brand when this event does not carry one.
             DimProduct::updateOrCreate(
                 ['product_variant_id' => (int) $item['product_variant_id']],
-                [
+                array_filter([
                     'product_id' => (int) $item['product_id'],
                     'sku' => (string) $item['sku'],
                     'product_name' => (string) $item['product_name'],
                     'category_name' => $item['category_name'] ?? null,
                     'brand' => $item['brand'] ?? null,
                     'current_price' => (float) $item['unit_price'],
-                ]
+                ], fn ($value) => $value !== null)
             );
+
+            $warehouse = $item['warehouse'] ?? null;
+            if (isset($item['warehouse_id']) && is_array($warehouse)) {
+                $this->syncWarehouseDimension(
+                    (int) $item['warehouse_id'],
+                    (string) ($warehouse['code'] ?? ''),
+                    (string) ($warehouse['name'] ?? ''),
+                    (string) ($warehouse['city'] ?? ''),
+                );
+            }
 
             FactSale::updateOrCreate(
                 ['order_item_id' => (int) $item['order_item_id']],
@@ -117,19 +131,47 @@ class AnalyticsEtlService
         ]);
     }
 
-    public function recordCartEvent(int $cartId, ?int $customerId, string $eventType, int $itemCount, float $estimatedValue): void
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    public function loadCartEvent(string $eventType, array $payload): void
     {
-        $now = now();
-        $this->ensureDateDimension($now);
+        $cartId = (int) ($payload['cart_id'] ?? 0);
+        if ($cartId <= 0) {
+            return;
+        }
+
+        $this->recordCartEvent(
+            $cartId,
+            isset($payload['customer_id']) ? (int) $payload['customer_id'] : null,
+            $eventType,
+            (int) ($payload['item_count'] ?? 0),
+            (float) ($payload['estimated_value'] ?? 0),
+            isset($payload['occurred_at']) ? Carbon::parse((string) $payload['occurred_at']) : null,
+        );
+    }
+
+    /**
+     * A cart is created, converted or abandoned once, so a repeated event
+     * (redelivery, backfill) is ignored.
+     */
+    public function recordCartEvent(int $cartId, ?int $customerId, string $eventType, int $itemCount, float $estimatedValue, ?Carbon $occurredAt = null): void
+    {
+        if (FactCartEvent::where('cart_id', $cartId)->where('event_type', $eventType)->exists()) {
+            return;
+        }
+
+        $occurredAt ??= now();
+        $this->ensureDateDimension($occurredAt);
 
         FactCartEvent::create([
-            'date_key' => (int) $now->format('Ymd'),
+            'date_key' => (int) $occurredAt->format('Ymd'),
             'cart_id' => $cartId,
             'customer_id' => $customerId,
             'event_type' => $eventType,
             'item_count' => $itemCount,
             'estimated_value' => $estimatedValue,
-            'occurred_at' => $now,
+            'occurred_at' => $occurredAt,
         ]);
     }
 

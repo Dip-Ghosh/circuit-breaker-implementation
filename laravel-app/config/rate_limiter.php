@@ -12,7 +12,7 @@ return [
     |
     */
 
-    'driver' => env('redis', 'RATE_LIMITER_DRIVER'),
+    'driver' => env('RATE_LIMITER_DRIVER', 'redis'),
 
     'redis_connection' => env('RATE_LIMITER_REDIS_CONNECTION', 'default'),
 

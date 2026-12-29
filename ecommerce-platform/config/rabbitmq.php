@@ -12,6 +12,11 @@ return [
     'read_write_timeout' => (float) env('RABBITMQ_RW_TIMEOUT', 130.0),
     'heartbeat' => (int) env('RABBITMQ_HEARTBEAT', 60),
 
+    // When an event cannot go to the broker (RabbitMQ disabled or down), hand it
+    // to the same handlers in this process after the database commit, so search,
+    // analytics and notifications still happen.
+    'local_delivery' => (bool) env('RABBITMQ_LOCAL_DELIVERY', true),
+
     'exchanges' => [
         'events' => 'ecommerce.events',
         'dlx' => 'ecommerce.dlx',
@@ -25,7 +30,7 @@ return [
         ],
         'analytics-etl' => [
             'name' => 'analytics.etl.dw',
-            'routing_keys' => ['order.placed', 'order.status_changed', 'payment.refunded'],
+            'routing_keys' => ['order.placed', 'order.status_changed', 'payment.refunded', 'cart.created', 'cart.converted'],
             'dlq' => 'analytics.etl.dw.dlq',
         ],
         'notifications' => [

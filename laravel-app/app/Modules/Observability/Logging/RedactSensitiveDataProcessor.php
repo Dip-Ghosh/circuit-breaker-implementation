@@ -62,6 +62,7 @@ class RedactSensitiveDataProcessor implements ProcessorInterface
         foreach ($data as $key => $value) {
             if (is_string($key) && in_array(strtolower($key), self::SENSITIVE_KEYS, true)) {
                 $result[$key] = '[REDACTED]';
+
                 continue;
             }
 
