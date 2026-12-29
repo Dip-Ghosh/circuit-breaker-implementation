@@ -8,6 +8,7 @@ use Illuminate\Console\Command;
 class PruneExpiredUrls extends Command
 {
     protected $signature = 'urls:prune-expired';
+
     protected $description = 'Delete expired short URLs in safe chunks';
 
     public function handle(): int
@@ -23,6 +24,7 @@ class PruneExpiredUrls extends Command
         } while ($deleted > 0);
 
         $this->info("Pruned {$totalDeleted} expired short URLs.");
+
         return self::SUCCESS;
     }
 }

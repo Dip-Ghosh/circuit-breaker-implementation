@@ -2,6 +2,7 @@
 
 namespace App\Modules\Observability\Services;
 
+use App\Modules\Order\Models\Order;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Redis;
@@ -125,7 +126,7 @@ class PrometheusMetricsService
         // Stuck pending orders gauge (best-effort from core_db)
         $stuckCount = 0;
         try {
-            $stuckCount = \App\Modules\Order\Models\Order::where('status', 'PENDING')
+            $stuckCount = Order::where('status', 'PENDING')
                 ->where('created_at', '<=', now()->subMinutes(30))
                 ->count();
         } catch (Throwable) {

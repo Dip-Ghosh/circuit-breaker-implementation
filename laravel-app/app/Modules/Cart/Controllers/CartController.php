@@ -4,10 +4,14 @@ namespace App\Modules\Cart\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Cart\Services\CartService;
+use App\Modules\Cart\Support\CartIdentity;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use RuntimeException;
 
+/**
+ * Thin HTTP layer: validate, resolve who the cart is for, delegate.
+ * Business errors are ShopExceptions, rendered as JSON by bootstrap/app.php.
+ */
 class CartController extends Controller
 {
     public function __construct(
@@ -16,53 +20,28 @@ class CartController extends Controller
 
     public function show(Request $request): JsonResponse
     {
-        $userId = $this->optionalJwtUserId();
-        $sessionToken = $request->cookie(config('ecommerce.cart.guest_cookie_name', 'ecom_session_token'));
-
         return response()->json([
-            'cart' => $this->cartService->getSerializedCart($userId, $sessionToken),
+            'cart' => $this->cartService->getSerializedCart(CartIdentity::fromRequest($request)),
         ]);
     }
 
     public function addItem(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'product_variant_id' => ['required', 'integer'],
+            'product_variant_id' => ['required', 'integer', 'min:1'],
             'quantity' => ['required', 'integer', 'min:1', 'max:100'],
         ]);
 
-        $userId = $this->optionalJwtUserId();
-        $cookieName = config('ecommerce.cart.guest_cookie_name', 'ecom_session_token');
-        $sessionToken = $request->cookie($cookieName);
+        $result = $this->cartService->addItem(
+            CartIdentity::fromRequest($request),
+            (int) $validated['product_variant_id'],
+            (int) $validated['quantity'],
+        );
 
-        try {
-            $result = $this->cartService->addItem(
-                $userId,
-                $sessionToken,
-                (int) $validated['product_variant_id'],
-                (int) $validated['quantity'],
-            );
-        } catch (RuntimeException $e) {
-            return response()->json(['message' => $e->getMessage()], $e->getCode() ?: 422);
-        }
-
-        $response = response()->json(['cart' => $result['cart']], 201);
-
-        if ($result['new_session_token']) {
-            $response->withCookie(cookie(
-                name: $cookieName,
-                value: $result['new_session_token'],
-                minutes: (int) config('ecommerce.cart.guest_cookie_days', 30) * 24 * 60,
-                path: '/',
-                domain: null,
-                secure: (bool) config('ecommerce.auth.refresh_cookie_secure', false),
-                httpOnly: true,
-                raw: false,
-                sameSite: 'lax',
-            ));
-        }
-
-        return $response;
+        return CartIdentity::attachCookie(
+            response()->json(['cart' => $result['cart']], 201),
+            $result['new_session_token'],
+        );
     }
 
     public function updateItem(Request $request, int $variantId): JsonResponse
@@ -71,16 +50,20 @@ class CartController extends Controller
             'quantity' => ['required', 'integer', 'min:0', 'max:100'],
         ]);
 
-        $userId = $this->optionalJwtUserId();
-        $sessionToken = $request->cookie(config('ecommerce.cart.guest_cookie_name', 'ecom_session_token'));
+        return response()->json([
+            'cart' => $this->cartService->updateItemQuantity(
+                CartIdentity::fromRequest($request),
+                $variantId,
+                (int) $validated['quantity'],
+            ),
+        ]);
+    }
 
-        try {
-            $cart = $this->cartService->updateItemQuantity($userId, $sessionToken, $variantId, (int) $validated['quantity']);
-        } catch (RuntimeException $e) {
-            return response()->json(['message' => $e->getMessage()], $e->getCode() ?: 422);
-        }
-
-        return response()->json(['cart' => $cart]);
+    public function removeItem(Request $request, int $variantId): JsonResponse
+    {
+        return response()->json([
+            'cart' => $this->cartService->updateItemQuantity(CartIdentity::fromRequest($request), $variantId, 0),
+        ]);
     }
 
     public function applyCoupon(Request $request): JsonResponse
@@ -89,26 +72,11 @@ class CartController extends Controller
             'coupon_code' => ['nullable', 'string', 'max:64'],
         ]);
 
-        $userId = $this->optionalJwtUserId();
-        $sessionToken = $request->cookie(config('ecommerce.cart.guest_cookie_name', 'ecom_session_token'));
-
-        try {
-            $cart = $this->cartService->applyCoupon($userId, $sessionToken, $validated['coupon_code'] ?? null);
-        } catch (RuntimeException $e) {
-            return response()->json(['message' => $e->getMessage()], $e->getCode() ?: 422);
-        }
-
-        return response()->json(['cart' => $cart]);
-    }
-
-    private function optionalJwtUserId(): ?int
-    {
-        try {
-            $user = auth('api')->user();
-
-            return $user?->id;
-        } catch (\Throwable) {
-            return null;
-        }
+        return response()->json([
+            'cart' => $this->cartService->applyCoupon(
+                CartIdentity::fromRequest($request),
+                $validated['coupon_code'] ?? null,
+            ),
+        ]);
     }
 }

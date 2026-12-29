@@ -2,8 +2,14 @@
 
 namespace App\Providers;
 
+use App\Application\Messaging\DeliverIntegrationEventLocally;
+use App\Application\Payment\Gateways\SandboxPaymentGateway;
+use App\Domain\Payment\Contracts\PaymentGateway;
+use App\Infrastructure\Messaging\IntegrationEventEmitted;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
@@ -12,12 +18,22 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        //
+        // The sandbox payment page takes no money, so it is never used in
+        // production, whatever PAYMENT_GATEWAY says (fail closed).
+        if (config('ecommerce.payments.gateway') === 'sandbox') {
+            if ($this->app->isProduction()) {
+                Log::warning('PAYMENT_GATEWAY=sandbox is ignored in production.');
+            } else {
+                $this->app->singleton(PaymentGateway::class, SandboxPaymentGateway::class);
+            }
+        }
     }
 
     public function boot(): void
     {
         $production = $this->app->isProduction();
+
+        Event::listen(IntegrationEventEmitted::class, DeliverIntegrationEventLocally::class);
 
         // Catch lazy loading, silently discarded attributes and missing
         // attributes during development and tests, never in production.

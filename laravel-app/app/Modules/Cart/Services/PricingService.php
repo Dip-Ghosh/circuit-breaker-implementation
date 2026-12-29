@@ -38,18 +38,13 @@ class PricingService
 
         $variantIds = $cartItems->pluck('product_variant_id')->unique()->all();
 
-        $variants = ProductVariant::with('product:id,name,slug,thumbnail_url,status')
+        $variants = ProductVariant::with('product:id,name,slug,thumbnail_url,status,metadata')
             ->whereIn('id', $variantIds)
             ->get()
             ->keyBy('id');
 
-        $flashPrices = InventoryItem::query()
-            ->whereIn('product_variant_id', $variantIds)
-            ->where('is_flash_sale', true)
-            ->whereNotNull('flash_price')
-            ->get()
-            ->groupBy('product_variant_id')
-            ->map(fn ($rows) => (float) $rows->min('flash_price'));
+        // Live stock and running flash prices (inside their start/end window).
+        $stock = InventoryItem::stockSummary($variantIds);
 
         $lines = [];
         $subtotal = 0.0;
@@ -62,9 +57,10 @@ class PricingService
 
             $qty = (int) $item->quantity;
             $basePrice = (float) $variant->price;
-            $unitPrice = $flashPrices->has($variant->id)
-                ? min($basePrice, (float) $flashPrices->get($variant->id))
-                : $basePrice;
+            $flashPrice = $stock[$variant->id]['flash_price'] ?? null;
+            $isFlash = $flashPrice !== null && $flashPrice < $basePrice;
+            $unitPrice = $isFlash ? $flashPrice : $basePrice;
+            $compareAt = max($basePrice, (float) ($variant->compare_at_price ?? 0));
 
             $lineSubtotal = round($unitPrice * $qty, 2);
             $subtotal += $lineSubtotal;
@@ -75,12 +71,15 @@ class PricingService
                 'product_name' => $variant->product->name,
                 'product_slug' => $variant->product->slug,
                 'thumbnail_url' => $variant->product->thumbnail_url,
+                'icon' => $variant->product->metadata['icon'] ?? null,
                 'sku' => $variant->sku,
                 'title' => $variant->title,
                 'attributes' => $variant->attributes ?? [],
                 'quantity' => $qty,
                 'unit_price' => $unitPrice,
-                'is_flash_sale' => $flashPrices->has($variant->id),
+                'compare_at_price' => $compareAt > $unitPrice ? $compareAt : null,
+                'is_flash_sale' => $isFlash,
+                'available_stock' => (int) ($stock[$variant->id]['available'] ?? 0),
                 'line_subtotal' => $lineSubtotal,
                 'allocated_discount' => 0.0,
                 'tax_amount' => 0.0,

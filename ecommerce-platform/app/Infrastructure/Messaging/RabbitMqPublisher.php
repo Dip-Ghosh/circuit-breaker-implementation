@@ -12,7 +12,9 @@ use Throwable;
 /**
  * Publishes domain events to RabbitMQ topic exchange (`ecommerce.events`) with durable
  * queues, dead-letter exchange (`ecommerce.dlx`), and persistent JSON messages.
- * Gracefully degrades to structured logging when RABBITMQ_ENABLED=false or broker is unreachable.
+ * When RABBITMQ_ENABLED=false or the broker is unreachable, the event is logged and,
+ * unless RABBITMQ_LOCAL_DELIVERY=false, handed to the same handlers in-process
+ * (see IntegrationEventEmitted) once the database transaction commits.
  */
 class RabbitMqPublisher
 {
@@ -35,6 +37,7 @@ class RabbitMqPublisher
 
         if (! config('rabbitmq.enabled', false)) {
             Log::info('[RabbitMQ disabled] Domain event emitted', $envelope);
+            $this->deliverLocally($envelope);
 
             return false;
         }
@@ -82,9 +85,22 @@ class RabbitMqPublisher
                 'routing_key' => $routingKey,
                 'error' => $e->getMessage(),
             ]);
+            $this->deliverLocally($envelope);
 
             return false;
         }
+    }
+
+    /**
+     * @param  array{event_id: string, event: string, payload: array<string, mixed>}  $envelope
+     */
+    private function deliverLocally(array $envelope): void
+    {
+        if (! config('rabbitmq.local_delivery', true)) {
+            return;
+        }
+
+        event(new IntegrationEventEmitted($envelope['event'], $envelope['payload'], $envelope['event_id']));
     }
 
     public function declareTopology(mixed $channel): void

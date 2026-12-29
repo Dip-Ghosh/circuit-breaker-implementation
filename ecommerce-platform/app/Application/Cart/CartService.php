@@ -4,6 +4,7 @@ namespace App\Application\Cart;
 
 use App\Application\Inventory\InventoryService;
 use App\Domain\Shared\Exceptions\ShopException;
+use App\Infrastructure\Messaging\RabbitMqPublisher;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Product;
@@ -14,6 +15,7 @@ class CartService
     public function __construct(
         private readonly InventoryService $inventoryService,
         private readonly CartMergeService $cartMergeService,
+        private readonly RabbitMqPublisher $publisher,
     ) {}
 
     /**
@@ -28,6 +30,7 @@ class CartService
             $cart = Cart::where('user_id', $identity->userId)->where('status', 'active')->first();
             if (! $cart && $create) {
                 $cart = Cart::create(['user_id' => $identity->userId, 'status' => 'active']);
+                $this->cartCreated($cart);
             }
 
             return ['cart' => $cart, 'new_session_token' => null];
@@ -47,6 +50,7 @@ class CartService
         // Never reuse a token the client made up: always mint a fresh one.
         $newToken = Str::random(64);
         $cart = Cart::create(['session_token' => $newToken, 'status' => 'active']);
+        $this->cartCreated($cart);
 
         return ['cart' => $cart, 'new_session_token' => $newToken];
     }
@@ -147,5 +151,17 @@ class CartService
         if ($quantity > $live) {
             throw ShopException::unprocessable("Only {$live} left in stock.");
         }
+    }
+
+    /** Feeds the cart funnel (created → converted / abandoned) in analytics_dw. */
+    private function cartCreated(Cart $cart): void
+    {
+        $this->publisher->publish('cart.created', [
+            'cart_id' => $cart->id,
+            'customer_id' => $cart->user_id,
+            'item_count' => 0,
+            'estimated_value' => 0,
+            'occurred_at' => now()->toIso8601String(),
+        ]);
     }
 }

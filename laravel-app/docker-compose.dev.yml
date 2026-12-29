@@ -1,0 +1,111 @@
+# Lightweight development stack: only the core services the storefront needs.
+#
+#   docker compose -f docker-compose.dev.yml up -d
+#   docker compose -f docker-compose.dev.yml exec app php artisan ecommerce:migrate --seed
+#   open http://localhost:8000/store
+#
+# Elasticsearch, RabbitMQ and the monitoring stack are left out: catalog search
+# falls back to PostgreSQL, and RabbitMQ publishing is switched off.
+# The full stack is still in docker-compose.yml.
+
+name: ecommerce-dev
+
+x-db-env: &db-env
+    DB_CONNECTION: pgsql
+    DB_HOST: postgres
+    DB_PORT: 5432
+    DB_DATABASE: core_db
+    DB_USERNAME: postgres
+    DB_PASSWORD: secret
+    DB_CATALOG_HOST: postgres
+    DB_CATALOG_PORT: 5432
+    DB_CATALOG_DATABASE: catalog_db
+    DB_CATALOG_USERNAME: postgres
+    DB_CATALOG_PASSWORD: secret
+    DB_ANALYTICS_HOST: postgres
+    DB_ANALYTICS_PORT: 5432
+    DB_ANALYTICS_DATABASE: analytics_dw
+    DB_ANALYTICS_USERNAME: postgres
+    DB_ANALYTICS_PASSWORD: secret
+    REDIS_HOST: redis
+    REDIS_PORT: 6379
+    CACHE_STORE: redis
+    QUEUE_CONNECTION: sync
+    SESSION_DRIVER: file
+    RATE_LIMITER_DRIVER: redis
+    RABBITMQ_ENABLED: "false"
+    # Unreachable on purpose: search uses the PostgreSQL fallback.
+    ELASTICSEARCH_HOST: http://127.0.0.1:9
+    ELASTICSEARCH_TIMEOUT: 1
+
+services:
+    app:
+        build:
+            context: .
+            dockerfile: docker/dev/php.Dockerfile
+        image: ecommerce-php-dev:local
+        container_name: ecommerce-dev-app
+        # PHP's built-in server directly, not `artisan serve`: serve passes only a
+        # short allow-list of variables to its workers, so the values below would
+        # be ignored in favour of .env. Four workers so the SPA's parallel calls
+        # are not queued behind each other.
+        command: sh -c "cd public && exec php -S 0.0.0.0:8000 ../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php"
+        env_file:
+            - .env
+        environment:
+            <<: *db-env
+            APP_URL: http://localhost:${DEV_APP_PORT:-8000}
+            PHP_CLI_SERVER_WORKERS: 4
+        ports:
+            - "${DEV_APP_PORT:-8000}:8000"
+        volumes:
+            - .:/var/www/html
+        depends_on:
+            postgres:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+
+    # Front-end build / Vite dev server and Vitest (Node 22, as vite-plus needs)
+    node:
+        image: node:22-alpine
+        container_name: ecommerce-dev-node
+        working_dir: /app
+        command: sh -c "npm ci && npm run dev -- --host 0.0.0.0"
+        profiles: ["vite"]
+        ports:
+            - "5173:5173"
+        volumes:
+            - .:/app
+
+    postgres:
+        image: pgvector/pgvector:pg15
+        container_name: ecommerce-dev-postgres
+        environment:
+            POSTGRES_DB: core_db
+            POSTGRES_USER: postgres
+            POSTGRES_PASSWORD: secret
+        ports:
+            - "${DEV_DB_PORT:-5432}:5432"
+        volumes:
+            - dev_postgres_data:/var/lib/postgresql/data
+            - ./docker/postgres/init-databases.sql:/docker-entrypoint-initdb.d/01-init-databases.sql:ro
+        healthcheck:
+            test: ["CMD-SHELL", "pg_isready -U postgres -d core_db"]
+            interval: 3s
+            timeout: 3s
+            retries: 20
+
+    redis:
+        image: redis:7-alpine
+        container_name: ecommerce-dev-redis
+        ports:
+            - "${DEV_REDIS_PORT:-6379}:6379"
+        healthcheck:
+            test: ["CMD", "redis-cli", "ping"]
+            interval: 3s
+            timeout: 3s
+            retries: 20
+
+volumes:
+    dev_postgres_data:

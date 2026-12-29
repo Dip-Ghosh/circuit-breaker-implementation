@@ -1,6 +1,7 @@
-# Laravel app (Circuit Breaker Demo + URL Shortener)
+# Laravel app (E-commerce Storefront, Circuit Breaker Demo, URL Shortener)
 
 Single Laravel application combining:
+- An e-commerce API with a Vue storefront (see [Storefront](#storefront-e-commerce-shop))
 - A cache-backed circuit breaker calling the Express API (`../express-api`)
 - A URL Shortener module (Base62 Redis token-range allocator, stampede lock + negative cache, async click analytics queue, hourly expiration pruning, and Docker Compose setup)
 - A distributed Token Bucket rate limiter (atomic Redis Lua script using Redis `TIME`, cache-lock fallback, standard `X-RateLimit-*` & `Retry-After` headers)
@@ -42,6 +43,56 @@ Single Laravel application combining:
 | `tests/Feature/TokenBucketRateLimiterTest.php` | Burst, refill, cost, Redis Lua mock, fail-open & HTTP 429 tests |
 
 Test the live endpoint: `GET http://localhost:8000/demo/rate-limit` (burst `5`, refills `1` token every `2s`).
+
+## Storefront (e-commerce shop)
+
+A grocery-style shop called **haat.** built on the e-commerce API. It runs at `/store`, and the admin dashboard runs at `/admin`.
+
+- **API:** `routes/ecommerce.php`, with modules in `app/Modules/*`. Catalogue browsing, search with a database fallback when Elasticsearch is down, guest and signed-in carts, idempotent checkout, and payment webhooks.
+- **Front end:** Vue 3, Pinia and Tailwind 4, in `resources/js/ecommerce`. It has a category sidebar (a drawer on phones), product cards whose **Add to cart** button turns into a − qty + stepper, a cart drawer with free-delivery progress, coupons, checkout and orders.
+- **Demo data:** `database/seeders/EcommerceSeeder.php`. It creates 10 departments, about 110 products with flash deals and one sold-out item, 4 warehouses, 8 accounts and 4 coupons. You can run it more than once.
+
+### Run the shop locally (Docker)
+
+You need only Docker. The stack runs PHP 8.4, PostgreSQL with pgvector, and Redis.
+
+```bash
+cp .env.example .env
+docker compose -f docker-compose.dev.yml build app
+docker compose -f docker-compose.dev.yml up -d postgres redis
+docker compose -f docker-compose.dev.yml run --rm app composer install
+docker compose -f docker-compose.dev.yml run --rm app sh -c "php artisan key:generate && php artisan jwt:secret --force"
+docker compose -f docker-compose.dev.yml run --rm app php artisan ecommerce:migrate --fresh --seed
+docker run --rm -v "$PWD":/app -w /app node:22-alpine sh -c "npm ci && npm run build"
+docker compose -f docker-compose.dev.yml up -d app     # http://localhost:8000/store
+```
+
+On Linux, add `-u "$(id -u):$(id -g)"` after `run --rm` so that files are created with your user as owner. For hot reload, run `docker compose -f docker-compose.dev.yml --profile vite up -d node` instead of the build step.
+
+| Account | Email | Password |
+| --- | --- | --- |
+| Customer | `customer@example.com` | `password` |
+| Super Admin | `admin@example.com` | `password` |
+| Catalogue, orders, analytics and support staff | `catalog@`, `orders@`, `analyst@`, `support@example.com` | `password` |
+
+Coupons:
+- `WELCOME10`: 10% off a first order of ৳500 or more
+- `SAVE100`: ৳100 off orders of ৳1,000 or more
+- `BIGBASKET15`: 15% off orders of ৳3,000 or more
+- `EID2025`: expired, to show the error message
+
+### Storefront tests
+
+```bash
+# API: PHPUnit, using in-memory SQLite
+docker compose -f docker-compose.dev.yml run --rm app php artisan test
+# Front-end units: Vitest, for the cart store, QuantityStepper and ProductCard
+docker run --rm -v "$PWD":/app -w /app node:22-alpine npm test
+# End to end: Playwright, against the running shop
+docker run --rm --network host -v "$PWD":/app -w /app mcr.microsoft.com/playwright:v1.66.1-noble npx playwright test
+```
+
+The Playwright tests browse, use the sidebar, search, sort and filter, add to cart, change quantities, use the cart drawer, apply a coupon, sign in at checkout and place an order, and open the mobile category drawer. Screenshots are saved to `e2e/screenshots/` and the HTML report to `e2e/.report/`. CI runs all three suites; see `.github/workflows/ci.yml`.
 
 ## Local Setup
 

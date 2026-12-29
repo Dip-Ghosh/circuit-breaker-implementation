@@ -126,17 +126,20 @@ class TokenBucketRateLimiterTest extends TestCase
 
     public function test_demo_rate_limit_endpoint_returns_headers_and_429(): void
     {
-        // Preset "demo": capacity 5, refill 0.5/sec
-        for ($i = 4; $i >= 0; $i--) {
+        // Read the "demo" preset so the test follows config/rate_limiter.php
+        $capacity = (int) config('rate_limiter.buckets.demo.capacity');
+        $this->assertGreaterThan(0, $capacity);
+
+        for ($i = $capacity - 1; $i >= 0; $i--) {
             $this->getJson('/demo/rate-limit')
                 ->assertStatus(200)
-                ->assertHeader('X-RateLimit-Limit', '5')
+                ->assertHeader('X-RateLimit-Limit', (string) $capacity)
                 ->assertHeader('X-RateLimit-Remaining', (string) $i);
         }
 
         $this->getJson('/demo/rate-limit')
             ->assertStatus(429)
-            ->assertHeader('X-RateLimit-Limit', '5')
+            ->assertHeader('X-RateLimit-Limit', (string) $capacity)
             ->assertHeader('X-RateLimit-Remaining', '0')
             ->assertHeader('Retry-After')
             ->assertJsonStructure(['error', 'bucket', 'retry_after']);

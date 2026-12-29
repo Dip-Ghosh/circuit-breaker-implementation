@@ -4,10 +4,11 @@ namespace App\Modules\Cart\Services;
 
 use App\Modules\Cart\Models\Cart;
 use App\Modules\Cart\Models\CartItem;
+use App\Modules\Cart\Support\CartIdentity;
 use App\Modules\Catalog\Models\ProductVariant;
 use App\Modules\Inventory\Services\InventoryService;
+use App\Modules\Shared\Exceptions\ShopException;
 use Illuminate\Support\Str;
-use RuntimeException;
 
 class CartService
 {
@@ -17,21 +18,24 @@ class CartService
     ) {}
 
     /**
-     * @return array{cart: Cart, new_session_token: ?string}
+     * The active cart for a user or guest, optionally creating it. A new guest
+     * cart comes back with the session token to set as a cookie.
+     *
+     * @return array{cart: ?Cart, new_session_token: ?string}
      */
-    public function resolveActiveCart(?int $userId, ?string $sessionToken, bool $create = false): array
+    public function resolveActiveCart(CartIdentity $identity, bool $create = false): array
     {
-        if ($userId !== null) {
-            $cart = Cart::where('user_id', $userId)->where('status', 'active')->first();
+        if ($identity->userId !== null) {
+            $cart = Cart::where('user_id', $identity->userId)->where('status', 'active')->first();
             if (! $cart && $create) {
-                $cart = Cart::create(['user_id' => $userId, 'status' => 'active']);
+                $cart = Cart::create(['user_id' => $identity->userId, 'status' => 'active']);
             }
 
             return ['cart' => $cart, 'new_session_token' => null];
         }
 
-        if ($sessionToken) {
-            $cart = Cart::where('session_token', $sessionToken)->where('status', 'active')->first();
+        if ($identity->sessionToken) {
+            $cart = Cart::where('session_token', $identity->sessionToken)->where('status', 'active')->first();
             if ($cart) {
                 return ['cart' => $cart, 'new_session_token' => null];
             }
@@ -41,11 +45,9 @@ class CartService
             return ['cart' => null, 'new_session_token' => null];
         }
 
-        $newToken = $sessionToken ?: Str::random(64);
-        $cart = Cart::create([
-            'session_token' => $newToken,
-            'status' => 'active',
-        ]);
+        // Never reuse a token the client made up: always mint a fresh one.
+        $newToken = Str::random(64);
+        $cart = Cart::create(['session_token' => $newToken, 'status' => 'active']);
 
         return ['cart' => $cart, 'new_session_token' => $newToken];
     }
@@ -53,23 +55,19 @@ class CartService
     /**
      * @return array{cart: array<string, mixed>, new_session_token: ?string}
      */
-    public function addItem(?int $userId, ?string $sessionToken, int $variantId, int $quantity): array
+    public function addItem(CartIdentity $identity, int $variantId, int $quantity): array
     {
         $variant = ProductVariant::with('product')->find($variantId);
         if (! $variant || ! $variant->is_active || $variant->product?->status !== 'active') {
-            throw new RuntimeException('Product variant is unavailable.', 404);
+            throw ShopException::notFound('This product is no longer available.');
         }
 
-        $liveStock = $this->inventoryService->getLiveAvailableStock($variantId);
-        $resolved = $this->resolveActiveCart($userId, $sessionToken, true);
+        $resolved = $this->resolveActiveCart($identity, create: true);
         $cart = $resolved['cart'];
 
         $existing = CartItem::where('cart_id', $cart->id)->where('product_variant_id', $variantId)->first();
         $newQty = ($existing?->quantity ?? 0) + $quantity;
-
-        if ($newQty > $liveStock) {
-            throw new RuntimeException("Only {$liveStock} unit(s) available in stock.", 422);
-        }
+        $this->assertInStock($variantId, $newQty);
 
         if ($existing) {
             $existing->update(['quantity' => $newQty]);
@@ -85,85 +83,71 @@ class CartService
         $cart->touch();
 
         return [
-            'cart' => $this->cartMergeService->serializeCart($cart->refresh(), $userId),
+            'cart' => $this->cartMergeService->serializeCart($cart->refresh(), $identity->userId),
             'new_session_token' => $resolved['new_session_token'],
         ];
     }
 
     /**
+     * Set a line's quantity; 0 removes it.
+     *
      * @return array<string, mixed>
      */
-    public function updateItemQuantity(?int $userId, ?string $sessionToken, int $variantId, int $quantity): array
+    public function updateItemQuantity(CartIdentity $identity, int $variantId, int $quantity): array
     {
-        $resolved = $this->resolveActiveCart($userId, $sessionToken, false);
-        $cart = $resolved['cart'];
-        if (! $cart) {
-            throw new RuntimeException('Cart not found.', 404);
-        }
+        $cart = $this->resolveActiveCart($identity)['cart']
+            ?? throw ShopException::notFound('Your cart is empty.');
 
-        $item = CartItem::where('cart_id', $cart->id)->where('product_variant_id', $variantId)->first();
-        if (! $item) {
-            throw new RuntimeException('Item not found in cart.', 404);
-        }
+        $item = CartItem::where('cart_id', $cart->id)->where('product_variant_id', $variantId)->first()
+            ?? throw ShopException::notFound('This item is not in your cart.');
 
         if ($quantity <= 0) {
             $item->delete();
         } else {
-            $liveStock = $this->inventoryService->getLiveAvailableStock($variantId);
-            if ($quantity > $liveStock) {
-                throw new RuntimeException("Only {$liveStock} unit(s) available in stock.", 422);
-            }
+            $this->assertInStock($variantId, $quantity);
             $item->update(['quantity' => $quantity]);
         }
 
         $cart->touch();
 
-        return $this->cartMergeService->serializeCart($cart->refresh(), $userId);
+        return $this->cartMergeService->serializeCart($cart->refresh(), $identity->userId);
     }
 
     /**
      * @return array<string, mixed>
      */
-    public function applyCoupon(?int $userId, ?string $sessionToken, ?string $couponCode): array
+    public function applyCoupon(CartIdentity $identity, ?string $couponCode): array
     {
-        $resolved = $this->resolveActiveCart($userId, $sessionToken, false);
-        $cart = $resolved['cart'];
-        if (! $cart) {
-            throw new RuntimeException('Cart is empty.', 404);
-        }
+        $cart = $this->resolveActiveCart($identity)['cart']
+            ?? throw ShopException::notFound('Add something to your cart before using a coupon.');
 
         $normalized = $couponCode ? strtoupper(trim($couponCode)) : null;
-        $cart->update(['coupon_code' => $normalized]);
+        $cart->update(['coupon_code' => $normalized ?: null]);
 
-        return $this->cartMergeService->serializeCart($cart->refresh(), $userId);
+        return $this->cartMergeService->serializeCart($cart->refresh(), $identity->userId);
     }
 
     /**
      * @return array<string, mixed>
      */
-    public function getSerializedCart(?int $userId, ?string $sessionToken): array
+    public function getSerializedCart(CartIdentity $identity): array
     {
-        $resolved = $this->resolveActiveCart($userId, $sessionToken, false);
-        if (! $resolved['cart']) {
-            return [
-                'id' => null,
-                'status' => 'active',
-                'coupon_code' => null,
-                'item_count' => 0,
-                'pricing' => [
-                    'currency' => config('ecommerce.pricing.currency', 'BDT'),
-                    'items' => [],
-                    'subtotal' => 0.0,
-                    'discount_total' => 0.0,
-                    'tax_total' => 0.0,
-                    'shipping_total' => 0.0,
-                    'grand_total' => 0.0,
-                    'coupon' => null,
-                    'coupon_error' => null,
-                ],
-            ];
-        }
+        $cart = $this->resolveActiveCart($identity)['cart'];
 
-        return $this->cartMergeService->serializeCart($resolved['cart'], $userId);
+        return $cart
+            ? $this->cartMergeService->serializeCart($cart, $identity->userId)
+            : $this->cartMergeService->emptyCart();
+    }
+
+    private function assertInStock(int $variantId, int $quantity): void
+    {
+        $live = $this->inventoryService->getLiveAvailableStock($variantId);
+
+        if ($live <= 0) {
+            throw ShopException::unprocessable('Sorry, this item is out of stock.');
+        }
+        if ($quantity > $live) {
+            throw ShopException::unprocessable("Only {$live} left in stock.");
+        }
     }
 }

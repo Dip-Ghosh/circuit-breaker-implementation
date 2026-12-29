@@ -1,64 +1,67 @@
 <script setup>
-import { useAuthStore } from '../stores/auth';
-import { useCartStore } from '../stores/cart';
-import { useRouter } from 'vue-router';
+import { onMounted, watch } from 'vue';
+import { useRoute } from 'vue-router';
+import SiteHeader from '../components/SiteHeader.vue';
+import CategorySidebar from '../components/CategorySidebar.vue';
+import CartDrawer from '../components/CartDrawer.vue';
+import ToastStack from '../components/ToastStack.vue';
+import AppIcon from '../components/AppIcon.vue';
+import { useCatalogStore } from '../stores/catalog';
+import { useUiStore } from '../stores/ui';
 
-const auth = useAuthStore();
-const cart = useCartStore();
-const router = useRouter();
+const catalog = useCatalogStore();
+const ui = useUiStore();
+const route = useRoute();
 
-const handleLogout = async () => {
-    await auth.logout();
-    await cart.fetchCart();
-    router.push('/store');
-};
+onMounted(() => catalog.loadDepartments().catch(() => {}));
+watch(() => route.fullPath, () => ui.closeAll());
 </script>
 
 <template>
-    <div class="min-h-screen bg-slate-50 flex flex-col">
-        <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
-            <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-                <div class="flex items-center gap-6">
-                    <router-link to="/store" class="text-lg font-semibold tracking-tight text-slate-900">
-                        NovaCommerce
-                    </router-link>
-                    <nav class="hidden sm:flex items-center gap-4 text-sm text-slate-600">
-                        <router-link to="/store" class="hover:text-slate-900">Catalog</router-link>
-                        <router-link v-if="auth.canAccessAdmin" to="/admin" class="text-indigo-600 font-medium hover:text-indigo-700">
-                            Admin Panel
-                        </router-link>
-                    </nav>
-                </div>
+    <div class="min-h-screen bg-[#f5f7f4] text-ink">
+        <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded focus:bg-white focus:p-2">Skip to content</a>
+        <SiteHeader />
 
-                <div class="flex items-center gap-3 text-sm">
-                    <router-link to="/store/cart" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-medium">
-                        Cart ({{ cart.itemCount }})
-                    </router-link>
+        <div class="mx-auto flex max-w-[1440px]">
+            <aside class="sticky top-[96px] hidden h-[calc(100vh-96px)] w-64 shrink-0 overflow-y-auto border-r border-slate-200 bg-white px-3 py-4 lg:block">
+                <CategorySidebar />
+            </aside>
 
-                    <template v-if="auth.isAuthenticated">
-                        <span class="hidden md:inline text-slate-600">{{ auth.user?.name }}</span>
-                        <button @click="handleLogout" class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100">
-                            Logout
-                        </button>
-                    </template>
-                    <router-link v-else to="/store/login" class="px-3 py-1.5 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700">
-                        Sign In
-                    </router-link>
-                </div>
-            </div>
-        </header>
-
-        <div v-if="cart.mergeNotices.length" class="bg-amber-50 border-b border-amber-200">
-            <div class="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex items-start justify-between gap-4 text-sm text-amber-900">
-                <ul class="space-y-0.5">
-                    <li v-for="(notice, i) in cart.mergeNotices" :key="i">{{ notice }}</li>
-                </ul>
-                <button @click="cart.clearNotices()" class="text-amber-700 hover:underline shrink-0">Dismiss</button>
-            </div>
+            <main id="main" class="min-w-0 flex-1 px-4 pt-5 pb-16 lg:px-6">
+                <router-view />
+            </main>
         </div>
 
-        <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8">
-            <router-view />
-        </main>
+        <footer class="border-t border-slate-200 bg-white">
+            <div class="mx-auto grid max-w-[1440px] gap-6 px-4 py-8 text-sm text-slate-600 sm:grid-cols-3 lg:pl-72">
+                <div class="flex items-start gap-3"><AppIcon name="truck" class="h-6 w-6 text-brand-600" /><p><strong class="block text-ink">Fast delivery</strong>Most orders arrive within two hours.</p></div>
+                <div class="flex items-start gap-3"><AppIcon name="shield" class="h-6 w-6 text-brand-600" /><p><strong class="block text-ink">Safe payments</strong>Cash on delivery, bKash, card or SSLCommerz.</p></div>
+                <div class="flex items-start gap-3"><AppIcon name="check" class="h-6 w-6 text-brand-600" /><p><strong class="block text-ink">Easy returns</strong>Not right? We will refund it, no questions asked.</p></div>
+            </div>
+            <p class="pb-6 text-center text-xs text-slate-400">haat. is a demo shop. Products, brands and prices are invented.</p>
+        </footer>
+
+        <!-- Mobile category drawer -->
+        <Teleport to="body">
+            <Transition enter-from-class="opacity-0" leave-to-class="opacity-0" enter-active-class="transition" leave-active-class="transition">
+                <div v-if="ui.sidebarOpen" class="fixed inset-0 z-50 bg-ink/40 lg:hidden" @click="ui.closeAll()" />
+            </Transition>
+            <Transition enter-from-class="-translate-x-full" leave-to-class="-translate-x-full"
+                        enter-active-class="transition duration-200" leave-active-class="transition duration-200">
+                <aside v-if="ui.sidebarOpen" class="fixed inset-y-0 left-0 z-50 w-80 max-w-[85vw] overflow-y-auto bg-white p-3 shadow-2xl lg:hidden"
+                       role="dialog" aria-modal="true" aria-label="Categories" data-testid="sidebar-drawer">
+                    <div class="mb-2 flex items-center justify-between px-2">
+                        <span class="text-lg font-bold">Shop by category</span>
+                        <button type="button" class="rounded-lg p-2 hover:bg-slate-100" aria-label="Close categories" @click="ui.closeAll()">
+                            <AppIcon name="close" class="h-5 w-5" />
+                        </button>
+                    </div>
+                    <CategorySidebar @navigate="ui.closeAll()" />
+                </aside>
+            </Transition>
+        </Teleport>
+
+        <CartDrawer />
+        <ToastStack />
     </div>
 </template>

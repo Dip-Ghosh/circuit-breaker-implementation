@@ -17,8 +17,11 @@ use Illuminate\Support\Facades\DB;
 class UrlShortenerController extends Controller
 {
     private const CACHE_PREFIX = 'short_url:';
+
     private const NOT_FOUND_SENTINEL = '__NOT_FOUND__';
+
     private const VALID_TTL_SECONDS = 60;
+
     private const NEGATIVE_TTL_SECONDS = 300; // 5 min negative cache for 404 floods
 
     public function __construct(
@@ -28,7 +31,7 @@ class UrlShortenerController extends Controller
     public function store(StoreShortUrlRequest $request): JsonResponse
     {
         $validated = $request->validated();
-        $isCustom = !empty($validated['custom_alias']);
+        $isCustom = ! empty($validated['custom_alias']);
         $shortCode = $isCustom ? $validated['custom_alias'] : $this->idAllocator->nextCode();
 
         try {
@@ -50,7 +53,7 @@ class UrlShortenerController extends Controller
 
         // Warm cache (also clears any prior negative-cache entry)
         Cache::put(
-            self::CACHE_PREFIX . $shortCode,
+            self::CACHE_PREFIX.$shortCode,
             $record->toArray(),
             now()->addSeconds(self::VALID_TTL_SECONDS)
         );
@@ -71,14 +74,15 @@ class UrlShortenerController extends Controller
             return response()->json(['error' => 'Short URL not found.'], 404);
         }
 
-        if (!empty($record['is_blocked'])) {
+        if (! empty($record['is_blocked'])) {
             return response()->json(['error' => 'This link has been disabled.'], 403);
         }
 
         // Lazy expiration check
-        if (!empty($record['expires_at']) && strtotime($record['expires_at']) <= time()) {
+        if (! empty($record['expires_at']) && strtotime($record['expires_at']) <= time()) {
             ShortUrl::where('short_code', $shortCode)->delete();
-            Cache::forget(self::CACHE_PREFIX . $shortCode);
+            Cache::forget(self::CACHE_PREFIX.$shortCode);
+
             return response()->json(['error' => 'This short URL has expired.'], 410);
         }
 
@@ -96,7 +100,7 @@ class UrlShortenerController extends Controller
 
     public function analytics(string $shortCode): JsonResponse
     {
-        if (!ShortUrl::where('short_code', $shortCode)->exists()) {
+        if (! ShortUrl::where('short_code', $shortCode)->exists()) {
             return response()->json(['error' => 'Short URL not found.'], 404);
         }
 
@@ -118,11 +122,12 @@ class UrlShortenerController extends Controller
     public function destroy(string $shortCode): JsonResponse
     {
         $deleted = ShortUrl::where('short_code', $shortCode)->delete();
-        if (!$deleted) {
+        if (! $deleted) {
             return response()->json(['error' => 'Short URL not found.'], 404);
         }
 
-        Cache::forget(self::CACHE_PREFIX . $shortCode);
+        Cache::forget(self::CACHE_PREFIX.$shortCode);
+
         return response()->json(null, 204);
     }
 
@@ -131,7 +136,7 @@ class UrlShortenerController extends Controller
      */
     private function fetchWithStampedeLock(string $shortCode): ?array
     {
-        $cacheKey = self::CACHE_PREFIX . $shortCode;
+        $cacheKey = self::CACHE_PREFIX.$shortCode;
         $cached = Cache::get($cacheKey);
 
         if ($cached === self::NOT_FOUND_SENTINEL) {
@@ -152,8 +157,9 @@ class UrlShortenerController extends Controller
             }
 
             $model = ShortUrl::find($shortCode);
-            if (!$model) {
+            if (! $model) {
                 Cache::put($cacheKey, self::NOT_FOUND_SENTINEL, now()->addSeconds(self::NEGATIVE_TTL_SECONDS));
+
                 return null;
             }
 
@@ -165,6 +171,7 @@ class UrlShortenerController extends Controller
             }
 
             Cache::put($cacheKey, $data, now()->addSeconds($ttl));
+
             return $data;
         });
     }

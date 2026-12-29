@@ -2,8 +2,59 @@
 
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../storage/framework/views/*.php';
+@source '../js/**/*.vue';
 
 @theme {
-    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
-        'Segoe UI Symbol', 'Noto Color Emoji';
+    --font-sans: 'Instrument Sans', 'Helvetica Neue', Arial, ui-sans-serif, system-ui, sans-serif;
+
+    /* Storefront palette: market green with a warm turmeric accent. */
+    --color-brand-50: #eef8f1;
+    --color-brand-100: #d6efdd;
+    --color-brand-200: #ade0bd;
+    --color-brand-300: #7ccb97;
+    --color-brand-400: #47ad6d;
+    --color-brand-500: #23914f;
+    --color-brand-600: #16763f;
+    --color-brand-700: #135e35;
+    --color-brand-800: #124b2d;
+    --color-brand-900: #0f3e26;
+
+    --color-accent-50: #fff8e6;
+    --color-accent-100: #ffedbf;
+    --color-accent-300: #ffcf5c;
+    --color-accent-400: #fbbd2e;
+    --color-accent-500: #f2a50c;
+    --color-accent-600: #d48506;
+
+    --color-sale: #d6336c;
+    --color-ink: #1d2721;
+}
+
+@layer components {
+    .btn {
+        @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition
+            focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 disabled:cursor-not-allowed disabled:opacity-60;
+    }
+    .btn-primary {
+        @apply bg-brand-600 text-white hover:bg-brand-700;
+    }
+    .btn-accent {
+        @apply bg-accent-400 text-ink hover:bg-accent-500;
+    }
+    .btn-ghost {
+        @apply bg-white text-ink ring-1 ring-slate-200 hover:bg-slate-50;
+    }
+    .field {
+        @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-ink placeholder:text-slate-400
+            focus:border-brand-500 focus:ring-2 focus:ring-brand-200 focus:outline-none;
+    }
+    .card {
+        @apply rounded-2xl bg-white ring-1 ring-slate-200/70;
+    }
+    .no-scrollbar {
+        scrollbar-width: none;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+        display: none;
+    }
 }

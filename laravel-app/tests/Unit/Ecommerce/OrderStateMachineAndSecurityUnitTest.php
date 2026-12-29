@@ -5,7 +5,6 @@ namespace Tests\Unit\Ecommerce;
 use App\Modules\Catalog\Repositories\SemanticProductRepository;
 use App\Modules\Observability\Logging\RedactSensitiveDataProcessor;
 use App\Modules\Order\Enums\OrderStatus;
-use App\Modules\Payment\Services\PaymentWebhookService;
 use InvalidArgumentException;
 use Monolog\Level;
 use Monolog\LogRecord;
@@ -30,10 +29,10 @@ class OrderStateMachineAndSecurityUnitTest extends TestCase
 
     public function test_monolog_processor_redacts_secrets_and_bearer_tokens(): void
     {
-        $processor = new RedactSensitiveDataProcessor();
+        $processor = new RedactSensitiveDataProcessor;
 
         $record = new LogRecord(
-            datetime: new \DateTimeImmutable(),
+            datetime: new \DateTimeImmutable,
             channel: 'test',
             level: Level::Info,
             message: 'Auth attempt with Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig failed',
@@ -61,7 +60,7 @@ class OrderStateMachineAndSecurityUnitTest extends TestCase
 
     public function test_semantic_repository_cosine_similarity_and_dimension_guard(): void
     {
-        $repo = new SemanticProductRepository();
+        $repo = new SemanticProductRepository;
 
         $this->assertEqualsWithDelta(1.0, $repo->cosineSimilarity([1, 0, 0], [1, 0, 0]), 0.0001);
         $this->assertEqualsWithDelta(0.0, $repo->cosineSimilarity([1, 0, 0], [0, 1, 0]), 0.0001);

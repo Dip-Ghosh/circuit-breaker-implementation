@@ -2,10 +2,8 @@
 
 namespace App\Console\Commands;
 
-use App\Application\Analytics\AnalyticsEtlService;
-use App\Application\Notification\NotificationDispatcher;
+use App\Application\Messaging\IntegrationEventRouter;
 use App\Infrastructure\Messaging\RabbitMqPublisher;
-use App\Infrastructure\Search\ElasticsearchSyncService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 use PhpAmqpLib\Connection\AMQPStreamConnection;
@@ -18,12 +16,8 @@ class RabbitMqConsumeCommand extends Command
 
     protected $description = 'Run a dedicated RabbitMQ worker container for Elasticsearch sync, Analytics ETL, or Notifications.';
 
-    public function handle(
-        RabbitMqPublisher $publisher,
-        ElasticsearchSyncService $esSync,
-        AnalyticsEtlService $etlService,
-        NotificationDispatcher $notifier,
-    ): int {
+    public function handle(RabbitMqPublisher $publisher, IntegrationEventRouter $router): int
+    {
         $workerKey = (string) $this->argument('worker');
         $queueConfig = config("rabbitmq.queues.{$workerKey}");
 
@@ -59,7 +53,7 @@ class RabbitMqConsumeCommand extends Command
                 $publisher->declareTopology($channel);
                 $channel->basic_qos(0, 10, false);
 
-                $callback = function (AMQPMessage $msg) use ($workerKey, $esSync, $etlService, $notifier): void {
+                $callback = function (AMQPMessage $msg) use ($workerKey, $router): void {
                     try {
                         $envelope = json_decode($msg->getBody(), true, 512, JSON_THROW_ON_ERROR);
                         $routingKey = (string) ($envelope['event'] ?? $msg->getRoutingKey());
@@ -70,11 +64,7 @@ class RabbitMqConsumeCommand extends Command
                             Log::withContext(['request_id' => $requestId, 'worker' => $workerKey]);
                         }
 
-                        match ($workerKey) {
-                            'catalog-sync' => $this->handleCatalogSync($routingKey, $payload, $esSync),
-                            'analytics-etl' => $etlService->handleEvent($routingKey, $payload),
-                            'notifications' => $notifier->handleEvent($routingKey, $payload),
-                        };
+                        $router->deliver($workerKey, $routingKey, $payload);
 
                         $msg->ack();
                     } catch (Throwable $e) {
@@ -100,24 +90,5 @@ class RabbitMqConsumeCommand extends Command
                 sleep(5);
             }
         }
-    }
-
-    /**
-     * @param  array<string, mixed>  $payload
-     */
-    private function handleCatalogSync(string $routingKey, array $payload, ElasticsearchSyncService $esSync): void
-    {
-        $productId = (int) ($payload['product_id'] ?? 0);
-        if ($productId <= 0) {
-            return;
-        }
-
-        if ($routingKey === 'catalog.product.deleted') {
-            $esSync->deleteProduct($productId);
-
-            return;
-        }
-
-        $esSync->indexProduct($productId);
     }
 }

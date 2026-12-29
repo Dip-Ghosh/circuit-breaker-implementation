@@ -97,6 +97,7 @@ class CartMergeService
 
                 if ($liveStock <= 0) {
                     $notices[] = "Variant #{$variantId} is currently out of stock and was skipped during cart merge.";
+
                     continue;
                 }
 
@@ -154,8 +155,26 @@ class CartMergeService
             'id' => $cart->id,
             'status' => $cart->status,
             'coupon_code' => $pricing['coupon']['code'] ?? $cart->coupon_code,
-            'item_count' => (int) $cart->items->sum('quantity'),
+            'item_count' => (int) collect($pricing['items'])->sum('quantity'),
+            'free_shipping_threshold' => (float) config('ecommerce.pricing.free_shipping_threshold', 2000.00),
             'pricing' => $pricing,
+        ];
+    }
+
+    /**
+     * The same shape as serializeCart() for a shopper with no cart yet.
+     *
+     * @return array<string, mixed>
+     */
+    public function emptyCart(): array
+    {
+        return [
+            'id' => null,
+            'status' => 'active',
+            'coupon_code' => null,
+            'item_count' => 0,
+            'free_shipping_threshold' => (float) config('ecommerce.pricing.free_shipping_threshold', 2000.00),
+            'pricing' => $this->pricingService->calculate(collect()),
         ];
     }
 }

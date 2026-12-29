@@ -1,16 +1,56 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import api from '../../api';
 import StatusBadge from '../../components/StatusBadge.vue';
 import OrderSummary from '../../components/OrderSummary.vue';
 import AppIcon from '../../components/AppIcon.vue';
-import { date, money } from '../../lib/format';
+import { useUiStore } from '../../stores/ui';
+import { date, errorMessage, money } from '../../lib/format';
+import { PAYMENT_LABELS, goToPayment } from '../../lib/payment';
 
 const route = useRoute();
+const router = useRouter();
+const ui = useUiStore();
 const order = ref(null);
 const notFound = ref(false);
+const startingPayment = ref(false);
 const justPlaced = computed(() => route.query.placed === '1');
+const paymentOutcome = computed(() => route.query.payment);
+
+const payment = computed(() => order.value?.payments?.at(-1) ?? null);
+const PAYMENT_STATUS = {
+    PENDING: 'Waiting for payment',
+    AUTHORIZED: 'Pay on delivery',
+    CAPTURED: 'Paid',
+    FAILED: 'Payment failed',
+    PARTIALLY_REFUNDED: 'Partly refunded',
+    REFUNDED: 'Refunded',
+};
+const awaitingPayment = computed(() => order.value?.status === 'PENDING'
+    && order.value?.payment_method !== 'cod'
+    && payment.value?.status === 'PENDING');
+
+/* One banner at most, so the page keeps a single h1. */
+const banner = computed(() => {
+    if (!order.value) return null;
+    if (order.value.status === 'FAILED' || paymentOutcome.value === 'declined') return 'declined';
+    if (awaitingPayment.value) return 'pending';
+    if (paymentOutcome.value === 'approved') return 'approved';
+    if (justPlaced.value) return 'placed';
+    return null;
+});
+
+const payNow = async () => {
+    startingPayment.value = true;
+    try {
+        const { data } = await api.post(`/orders/${encodeURIComponent(order.value.order_number)}/payment`);
+        await goToPayment(router, data.redirect_url);
+    } catch (error) {
+        ui.toast(errorMessage(error, 'We could not start the payment. Please try again.'), 'error', 6000);
+        startingPayment.value = false;
+    }
+};
 
 onMounted(async () => {
     try {
@@ -28,7 +68,6 @@ const pricing = computed(() => order.value && ({
     grand_total: Number(order.value.grand_total),
     coupon: order.value.coupon_code ? { code: order.value.coupon_code } : null,
 }));
-const PAYMENT_LABELS = { cod: 'Cash on delivery', bkash: 'bKash', sslcommerz: 'SSLCommerz', stripe: 'Card' };
 </script>
 
 <template>
@@ -36,7 +75,7 @@ const PAYMENT_LABELS = { cod: 'Cash on delivery', bkash: 'bKash', sslcommerz: 'S
         <p v-if="notFound" class="card p-8 text-center">We couldn't find that order.</p>
 
         <template v-else-if="order">
-            <section v-if="justPlaced" class="mb-6 flex items-center gap-4 rounded-2xl bg-brand-600 p-5 text-white" data-testid="order-placed">
+            <section v-if="banner === 'placed'" class="mb-6 flex items-center gap-4 rounded-2xl bg-brand-600 p-5 text-white" data-testid="order-placed">
                 <span class="rounded-full bg-white/20 p-3"><AppIcon name="check" class="h-7 w-7" :stroke="2.5" /></span>
                 <div>
                     <h1 class="text-xl font-extrabold">Thank you, your order is in!</h1>
@@ -46,9 +85,30 @@ const PAYMENT_LABELS = { cod: 'Cash on delivery', bkash: 'bKash', sslcommerz: 'S
                 </div>
             </section>
 
+            <section v-else-if="banner === 'approved'" class="mb-6 flex items-center gap-4 rounded-2xl bg-brand-600 p-5 text-white" data-testid="payment-approved">
+                <span class="rounded-full bg-white/20 p-3"><AppIcon name="check" class="h-7 w-7" :stroke="2.5" /></span>
+                <div>
+                    <h1 class="text-xl font-extrabold">Payment received, thank you!</h1>
+                    <p class="text-sm text-brand-100">Your order is confirmed and we are getting it ready.</p>
+                </div>
+            </section>
+            <section v-else-if="banner === 'declined'" class="mb-6 rounded-2xl bg-pink-50 p-5 text-sm text-slate-700 ring-1 ring-pink-200" data-testid="payment-declined">
+                <h1 class="text-lg font-extrabold text-sale">The payment did not go through</h1>
+                <p class="mt-1">No money was taken and the items have been released. You are welcome to place a new order at any time.</p>
+            </section>
+            <section v-else-if="banner === 'pending'" class="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-accent-100 p-5" data-testid="payment-pending">
+                <div>
+                    <h1 class="text-lg font-extrabold">Your order is waiting for payment</h1>
+                    <p class="text-sm text-slate-600">Please pay soon: unpaid orders are cancelled after a short while and the items released.</p>
+                </div>
+                <button type="button" class="btn btn-primary" :disabled="startingPayment" data-testid="pay-now" @click="payNow">
+                    {{ startingPayment ? 'Opening payment…' : `Pay now · ${money(order.grand_total)}` }}
+                </button>
+            </section>
+
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                    <component :is="justPlaced ? 'h2' : 'h1'" class="text-2xl font-extrabold" data-testid="order-number">{{ order.order_number }}</component>
+                    <component :is="banner ? 'h2' : 'h1'" class="text-2xl font-extrabold" data-testid="order-number">{{ order.order_number }}</component>
                     <p class="text-sm text-slate-500">Placed on {{ date(order.created_at) }}</p>
                 </div>
                 <StatusBadge :status="order.status" />
@@ -80,6 +140,7 @@ const PAYMENT_LABELS = { cod: 'Cash on delivery', bkash: 'bKash', sslcommerz: 'S
                         <div>
                             <h3 class="font-bold">Payment</h3>
                             <p class="text-slate-600">{{ PAYMENT_LABELS[order.payment_method] ?? order.payment_method }}</p>
+                            <p v-if="payment" class="text-xs text-slate-500" data-testid="payment-status">{{ PAYMENT_STATUS[payment.status] ?? payment.status }}</p>
                         </div>
                     </div>
                     <router-link :to="{ name: 'store.home' }" class="btn btn-ghost w-full">Continue shopping</router-link>

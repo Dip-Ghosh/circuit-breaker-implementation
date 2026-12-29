@@ -39,6 +39,8 @@ class EcommerceMigrateCommand extends Command
         if ($this->option('seed')) {
             $this->info('Seeding E-Commerce sample data...');
             $this->call('db:seed', ['--class' => 'Database\\Seeders\\EcommerceSeeder', '--force' => true]);
+            // Warehouses (and any existing orders) into analytics_dw, so the dashboard has its dimensions.
+            $this->call('ecommerce:analytics-backfill');
         }
 
         $this->info('All 3 databases migrated successfully.');

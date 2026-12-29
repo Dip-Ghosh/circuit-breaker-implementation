@@ -136,17 +136,15 @@ class ElasticsearchSyncService
     }
 
     /**
-     * Search via Elasticsearch 8 with automatic fallback to catalog_db SQL query.
+     * Find matching product ids in Elasticsearch. Returns ids in rank order
+     * plus the total hit count, or throws if Elasticsearch cannot answer, so
+     * callers can fall back (see ProductSearchService).
      *
-     * @param  array{q?: string|null, category?: string|null, brand?: string|null, min_price?: float|null, max_price?: float|null, page?: int, per_page?: int}  $filters
-     * @return array{engine: string, total: int, data: array<int, array<string, mixed>>}
+     * @param  array{q?: ?string, category_slugs?: array<int, string>, brands?: array<int, string>, min_price?: ?float, max_price?: ?float, sort?: string}  $filters
+     * @return array{ids: array<int, int>, total: int}
      */
-    public function search(array $filters): array
+    public function searchIds(array $filters, int $from, int $size): array
     {
-        $page = max(1, (int) ($filters['page'] ?? 1));
-        $perPage = min(50, max(1, (int) ($filters['per_page'] ?? 12)));
-        $from = ($page - 1) * $perPage;
-
         $must = [['term' => ['status' => 'active']]];
         $filter = [];
 
@@ -159,114 +157,43 @@ class ElasticsearchSyncService
                 ],
             ];
         }
-
-        if (! empty($filters['category'])) {
-            $filter[] = ['term' => ['category_slug' => $filters['category']]];
+        if (! empty($filters['category_slugs'])) {
+            $filter[] = ['terms' => ['category_slug' => array_values($filters['category_slugs'])]];
         }
-
-        if (! empty($filters['brand'])) {
-            $filter[] = ['term' => ['brand' => $filters['brand']]];
+        if (! empty($filters['brands'])) {
+            $filter[] = ['terms' => ['brand' => array_values($filters['brands'])]];
         }
-
-        if (isset($filters['min_price']) || isset($filters['max_price'])) {
-            $range = [];
-            if (isset($filters['min_price'])) {
-                $range['gte'] = (float) $filters['min_price'];
-            }
-            if (isset($filters['max_price'])) {
-                $range['lte'] = (float) $filters['max_price'];
-            }
+        $range = array_filter([
+            'gte' => $filters['min_price'] ?? null,
+            'lte' => $filters['max_price'] ?? null,
+        ], fn ($v) => $v !== null);
+        if ($range !== []) {
             $filter[] = ['range' => ['min_price' => $range]];
         }
 
-        try {
-            $response = Http::timeout(2)->post("{$this->baseUrl()}/{$this->indexName()}/_search", [
+        $sort = match ($filters['sort'] ?? 'relevance') {
+            'price_asc' => [['min_price' => 'asc']],
+            'price_desc' => [['min_price' => 'desc']],
+            'newest' => [['updated_at' => 'desc']],
+            'name' => [['slug' => 'asc']],
+            default => ['_score', ['is_featured' => 'desc']],
+        };
+
+        $response = Http::timeout((int) config('ecommerce.elasticsearch.timeout', 3))
+            ->post("{$this->baseUrl()}/{$this->indexName()}/_search", [
                 'from' => $from,
-                'size' => $perPage,
+                'size' => $size,
+                '_source' => ['id'],
+                'sort' => $sort,
                 'query' => ['bool' => ['must' => $must, 'filter' => $filter]],
-            ]);
+            ])
+            ->throw();
 
-            if ($response->successful()) {
-                $json = $response->json();
-                $hits = $json['hits']['hits'] ?? [];
-
-                return [
-                    'engine' => 'elasticsearch',
-                    'total' => (int) ($json['hits']['total']['value'] ?? count($hits)),
-                    'data' => array_map(fn ($hit) => $hit['_source'], $hits),
-                ];
-            }
-        } catch (Throwable) {
-            // Fall through to catalog_db fallback
-        }
-
-        return $this->searchDatabaseFallback($filters, $page, $perPage);
-    }
-
-    /**
-     * @param  array<string, mixed>  $filters
-     * @return array{engine: string, total: int, data: array<int, array<string, mixed>>}
-     */
-    private function searchDatabaseFallback(array $filters, int $page, int $perPage): array
-    {
-        $query = Product::with(['category', 'variants' => fn ($q) => $q->where('is_active', true)])
-            ->where('status', 'active');
-
-        if (! empty($filters['q'])) {
-            $q = $filters['q'];
-            $query->where(function ($sub) use ($q) {
-                $sub->where('name', 'like', "%{$q}%")
-                    ->orWhere('description', 'like', "%{$q}%")
-                    ->orWhere('brand', 'like', "%{$q}%")
-                    ->orWhereHas('variants', fn ($vq) => $vq->where('sku', 'like', "%{$q}%"));
-            });
-        }
-
-        if (! empty($filters['category'])) {
-            $query->whereHas('category', fn ($cq) => $cq->where('slug', $filters['category']));
-        }
-
-        if (! empty($filters['brand'])) {
-            $query->where('brand', $filters['brand']);
-        }
-
-        $total = (clone $query)->count();
-        $products = $query->orderByDesc('is_featured')
-            ->orderByDesc('id')
-            ->skip(($page - 1) * $perPage)
-            ->take($perPage)
-            ->get();
-
-        $data = $products->map(function (Product $product) {
-            $prices = $product->variants->pluck('price')->map(fn ($p) => (float) $p);
-
-            return [
-                'id' => $product->id,
-                'name' => $product->name,
-                'slug' => $product->slug,
-                'brand' => $product->brand,
-                'category_slug' => $product->category?->slug,
-                'category_name' => $product->category?->name,
-                'description' => $product->description,
-                'is_featured' => (bool) $product->is_featured,
-                'min_price' => $prices->isNotEmpty() ? $prices->min() : 0.0,
-                'max_price' => $prices->isNotEmpty() ? $prices->max() : 0.0,
-                'thumbnail_url' => $product->thumbnail_url,
-                'variants_count' => $product->variants->count(),
-                'variants' => $product->variants->map(fn ($v) => [
-                    'id' => $v->id,
-                    'sku' => $v->sku,
-                    'title' => $v->title,
-                    'price' => (float) $v->price,
-                    'attributes' => $v->attributes ?? [],
-                ])->values()->all(),
-            ];
-        })->values()->all();
+        $hits = $response->json('hits.hits') ?? [];
 
         return [
-            'engine' => 'catalog_db',
-            'total' => $total,
-            'data' => $data,
+            'ids' => array_map(fn ($hit) => (int) ($hit['_source']['id'] ?? $hit['_id']), $hits),
+            'total' => (int) ($response->json('hits.total.value') ?? count($hits)),
         ];
     }
 

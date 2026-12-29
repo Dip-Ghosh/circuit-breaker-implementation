@@ -69,8 +69,11 @@ return { allowed, math.floor(tokens), retry_after_ms, reset_after_ms }
 LUA;
 
     private string $driver;
+
     private string $redisConnection;
+
     private string $keyPrefix;
+
     private bool $failOpen;
 
     public function __construct(

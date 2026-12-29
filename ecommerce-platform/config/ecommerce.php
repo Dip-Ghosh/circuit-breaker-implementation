@@ -40,6 +40,10 @@ return [
 
     'payments' => [
         'reconcile_after_minutes' => (int) env('PAYMENT_RECONCILE_MINUTES', 15),
+        // Hosted payment page for online orders. "sandbox" is a built-in test
+        // page that takes no money; it is refused in production (fail closed).
+        // Leave empty to rely on gateway webhooks alone.
+        'gateway' => env('PAYMENT_GATEWAY', $isLocal ? 'sandbox' : null),
         'webhook_secrets' => [
             'stripe' => env('STRIPE_WEBHOOK_SECRET', $isLocal ? 'whsec_local_stripe_secret' : null),
             'bkash' => env('BKASH_WEBHOOK_SECRET', $isLocal ? 'whsec_local_bkash_secret' : null),

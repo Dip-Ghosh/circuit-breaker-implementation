@@ -11,6 +11,7 @@ use App\Http\Controllers\Catalog\CatalogController;
 use App\Http\Controllers\Inventory\InventoryController;
 use App\Http\Controllers\Order\CheckoutController;
 use App\Http\Controllers\Order\OrderController;
+use App\Http\Controllers\Payment\PaymentController;
 use App\Http\Controllers\Payment\PaymentWebhookController;
 use Illuminate\Support\Facades\Route;
 
@@ -75,6 +76,13 @@ Route::middleware('token_bucket:api')->group(function () {
         Route::post('/checkout', [CheckoutController::class, 'store'])->middleware('token_bucket:checkout');
         Route::get('/orders', [OrderController::class, 'index']);
         Route::get('/orders/{orderNumber}', [OrderController::class, 'show']);
+
+        // Online payment: "Pay now" and the development sandbox payment page
+        Route::middleware('token_bucket:payments')->group(function () {
+            Route::post('/orders/{orderNumber}/payment', [PaymentController::class, 'start']);
+            Route::get('/payments/sandbox/{reference}', [PaymentController::class, 'showSandbox']);
+            Route::post('/payments/sandbox/{reference}', [PaymentController::class, 'completeSandbox']);
+        });
     });
 
     // 7. Admin & analytics (JWT + blocklist + Spatie RBAC)
