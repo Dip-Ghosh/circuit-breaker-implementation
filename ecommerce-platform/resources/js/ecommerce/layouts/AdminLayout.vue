@@ -20,7 +20,7 @@ const handleLogout = async () => {
 
                 <nav class="space-y-1 text-sm">
                     <router-link to="/admin" class="block px-3 py-2 rounded-lg hover:bg-slate-800" active-class="bg-indigo-600 text-white">
-                        Executive Analytics
+                        Sales analytics
                     </router-link>
                     <router-link to="/store" class="block px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800">
                         Back to Storefront
