@@ -1,0 +1,38 @@
+{
+  "index_patterns": ["logs-laravel-*"],
+  "data_stream": {},
+  "priority": 200,
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0
+    },
+    "mappings": {
+      "properties": {
+        "@timestamp": { "type": "date" },
+        "datetime": { "type": "date" },
+        "service": { "type": "keyword" },
+        "environment": { "type": "keyword" },
+        "channel": { "type": "keyword" },
+        "level": { "type": "integer" },
+        "level_name": { "type": "keyword" },
+        "message": { "type": "text", "fields": { "keyword": { "type": "keyword", "ignore_above": 512 } } },
+        "context": {
+          "properties": {
+            "request_id": { "type": "keyword" },
+            "http_method": { "type": "keyword" },
+            "http_path": { "type": "keyword" },
+            "client_ip": { "type": "keyword" },
+            "worker": { "type": "keyword" },
+            "order_number": { "type": "keyword" },
+            "invoice_number": { "type": "keyword" },
+            "from_status": { "type": "keyword" },
+            "to_status": { "type": "keyword" },
+            "user_id": { "type": "long" },
+            "grand_total": { "type": "double" }
+          }
+        }
+      }
+    }
+  }
+}

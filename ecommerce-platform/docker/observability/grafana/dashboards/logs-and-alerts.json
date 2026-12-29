@@ -1,0 +1,173 @@
+{
+  "title": "Logs, Search Index & Alerts",
+  "uid": "logs-and-alerts",
+  "tags": ["ecommerce", "logs", "elasticsearch", "alerts"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "time": { "from": "now-24h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Scrape Targets UP",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 3 },
+      "targets": [{ "expr": "sum(up)", "refId": "A" }],
+      "fieldConfig": { "defaults": { "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }] } } },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Scrape Targets DOWN",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 3 },
+      "targets": [{ "expr": "count(up == 0) or vector(0)", "refId": "A" }],
+      "fieldConfig": { "defaults": { "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] } } },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background", "graphMode": "none" }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Firing Alerts",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 0, "w": 6, "h": 3 },
+      "targets": [{ "expr": "count(ALERTS{alertstate=\"firing\"}) or vector(0)", "refId": "A" }],
+      "fieldConfig": { "defaults": { "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] } } },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background", "graphMode": "none" }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Pending Alerts",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 18, "y": 0, "w": 6, "h": 3 },
+      "targets": [{ "expr": "count(ALERTS{alertstate=\"pending\"}) or vector(0)", "refId": "A" }],
+      "fieldConfig": { "defaults": { "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 1 }] } } },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background", "graphMode": "none" }
+    },
+    {
+      "id": 5,
+      "type": "table",
+      "title": "Prometheus Scrape Targets",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 3, "w": 12, "h": 7 },
+      "targets": [
+        { "expr": "up", "format": "table", "instant": true, "refId": "A" }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": { "Time": true, "__name__": true },
+            "renameByName": { "job": "Job", "instance": "Instance", "Value": "Status" }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Status" },
+            "properties": [
+              { "id": "mappings", "value": [{ "type": "value", "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "UP", "color": "green" } } }] },
+              { "id": "custom.cellOptions", "value": { "type": "color-background" } }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "type": "table",
+      "title": "Active Alerts (Prometheus)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 3, "w": 12, "h": 7 },
+      "targets": [
+        { "expr": "ALERTS{alertstate=~\"firing|pending\"}", "format": "table", "instant": true, "refId": "A" }
+      ],
+      "options": { "showHeader": true, "footer": { "show": false } },
+      "fieldConfig": { "defaults": { "noValue": "No firing or pending alerts" } }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Laravel Log Volume by Level",
+      "datasource": { "type": "elasticsearch", "uid": "elasticsearch-logs" },
+      "gridPos": { "x": 0, "y": 10, "w": 24, "h": 6 },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "",
+          "alias": "{{term level_name}}",
+          "timeField": "@timestamp",
+          "bucketAggs": [
+            { "id": "2", "type": "terms", "field": "level_name", "settings": { "size": "10", "order": "desc", "orderBy": "_count" } },
+            { "id": "3", "type": "date_histogram", "field": "@timestamp", "settings": { "interval": "5m", "min_doc_count": "0" } }
+          ],
+          "metrics": [{ "id": "1", "type": "count" }]
+        }
+      ],
+      "fieldConfig": { "defaults": { "custom": { "drawStyle": "bars", "fillOpacity": 80 } } }
+    },
+    {
+      "id": 8,
+      "type": "logs",
+      "title": "Laravel Structured JSON Logs (Elasticsearch)",
+      "datasource": { "type": "elasticsearch", "uid": "elasticsearch-logs" },
+      "gridPos": { "x": 0, "y": 16, "w": 24, "h": 10 },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "",
+          "timeField": "@timestamp",
+          "bucketAggs": [],
+          "metrics": [{ "id": "1", "type": "logs", "settings": { "limit": "200" } }]
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": true,
+        "showCommonLabels": false,
+        "wrapLogMessage": true,
+        "prettifyLogMessage": false,
+        "enableLogDetails": true,
+        "sortOrder": "Descending"
+      }
+    },
+    {
+      "id": 9,
+      "type": "table",
+      "title": "Indexed Product Catalogue (Elasticsearch)",
+      "datasource": { "type": "elasticsearch", "uid": "elasticsearch-products" },
+      "gridPos": { "x": 0, "y": 26, "w": 24, "h": 9 },
+      "targets": [
+        {
+          "refId": "A",
+          "query": "",
+          "timeField": "updated_at",
+          "bucketAggs": [],
+          "metrics": [{ "id": "1", "type": "raw_data", "settings": { "size": "50" } }]
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "includeByName": {
+              "id": true,
+              "name": true,
+              "brand": true,
+              "category_name": true,
+              "min_price": true,
+              "max_price": true,
+              "status": true,
+              "is_featured": true
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
