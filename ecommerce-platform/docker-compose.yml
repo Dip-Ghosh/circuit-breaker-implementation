@@ -1,0 +1,521 @@
+# The one Compose file for every environment: laptop, staging and production.
+#
+# What changes between environments is .env, never this file:
+#   local       cp .env.example .env              (make env does it)
+#   production  cp .env.production.example .env   (fill in every secret)
+#
+#   docker compose up -d --build        full stack, built from ./Dockerfile   -> :8080
+#   docker compose up -d dev            live code + hot reload (profile dev)  -> :8000
+#   docker compose --profile observability up -d   Prometheus, Grafana, Kibana ...
+#
+# In production set APP_IMAGE / WEB_IMAGE to the CI-built tags and run
+# `docker compose pull && docker compose up -d --no-build` (make deploy).
+# See README.md and docs/DEPLOYMENT.md.
+name: ecommerce-platform
+
+# Settings every PHP container gets on top of .env. These only describe how the
+# containers find each other, so they are the same everywhere.
+x-php-env: &php-env
+    DB_CONNECTION: pgsql
+    DB_HOST: postgres
+    DB_PORT: 5432
+    DB_DATABASE: ${DB_DATABASE:-core_db}
+    DB_USERNAME: ${DB_USERNAME:-postgres}
+    DB_PASSWORD: ${DB_PASSWORD:-secret}
+    MONGODB_HOST: mongodb
+    MONGODB_PORT: 27017
+    MONGODB_DATABASE: ${MONGODB_DATABASE:-catalog_db}
+    MONGODB_USERNAME: ${MONGODB_USERNAME:-catalog}
+    MONGODB_PASSWORD: ${MONGODB_PASSWORD:-secret}
+    DB_ANALYTICS_HOST: postgres
+    DB_ANALYTICS_PORT: 5432
+    DB_ANALYTICS_DATABASE: ${DB_ANALYTICS_DATABASE:-analytics_dw}
+    DB_ANALYTICS_USERNAME: ${DB_ANALYTICS_USERNAME:-${DB_USERNAME:-postgres}}
+    DB_ANALYTICS_PASSWORD: ${DB_ANALYTICS_PASSWORD:-${DB_PASSWORD:-secret}}
+    REDIS_HOST: redis
+    REDIS_PORT: 6379
+    CACHE_STORE: redis
+    QUEUE_CONNECTION: redis
+    SESSION_DRIVER: redis
+    RATE_LIMITER_DRIVER: redis
+    ELASTICSEARCH_HOST: http://elasticsearch:9200
+    RABBITMQ_HOST: rabbitmq
+    RABBITMQ_PORT: 5672
+    RABBITMQ_MGMT_PORT: 15672
+    RABBITMQ_USER: ${RABBITMQ_USER:-guest}
+    RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+    RABBITMQ_VHOST: /
+    RABBITMQ_ENABLED: "true"
+    # stack + json_file writes storage/logs for Fluent Bit; production sets
+    # LOG_CHANNEL=stderr_json in .env so Docker collects the logs.
+    LOG_CHANNEL: ${LOG_CHANNEL:-stack}
+    LOG_STACK: ${LOG_STACK:-json_file}
+    METRICS_ENABLED: "true"
+
+x-logging: &logging
+    driver: json-file
+    options:
+        max-size: "20m"
+        max-file: "5"
+
+# The PHP image (`app` target): PHP-FPM, also used by the workers, scheduler
+# and migrate job. Built locally, or pulled from the registry in production.
+# APP_ENV, APP_KEY, JWT_SECRET and the rest come from .env.
+x-php: &php
+    image: ${APP_IMAGE:-ecommerce-platform-app:local}
+    build:
+        context: .
+        dockerfile: Dockerfile
+        target: app
+    restart: ${RESTART_POLICY:-unless-stopped}
+    env_file:
+        - .env
+    environment:
+        <<: *php-env
+    volumes:
+        # Only the log folder is shared (Fluent Bit reads it). The source is
+        # baked into the image, so after a code change rebuild with `make up`.
+        - app_logs:/var/www/html/storage/logs
+    logging: *logging
+
+# Queue, scheduler and RabbitMQ consumers: no PHP-FPM, so no FPM health check.
+x-worker: &worker
+    <<: *php
+    stop_signal: SIGTERM
+    stop_grace_period: 60s
+    healthcheck:
+        disable: true
+    depends_on:
+        migrate:
+            condition: service_completed_successfully
+        rabbitmq:
+            condition: service_healthy
+    deploy:
+        resources:
+            limits:
+                memory: 384M
+
+services:
+    # =========================================================================
+    # APPLICATION (always on)
+    # =========================================================================
+
+    # One-shot release job: migrates all three databases and seeds, then exits.
+    # The seeder is idempotent. Outside production it adds the demo shop; in
+    # production it only creates the roles (never demo accounts).
+    migrate:
+        <<: *php
+        restart: "no"
+        command: ["php", "artisan", "ecommerce:migrate", "--seed", "--no-interaction"]
+        healthcheck:
+            disable: true
+        depends_on:
+            postgres:
+                condition: service_healthy
+            mongodb:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+
+    app:
+        <<: *php
+        depends_on:
+            migrate:
+                condition: service_completed_successfully
+            rabbitmq:
+                condition: service_healthy
+            elasticsearch:
+                condition: service_healthy
+        healthcheck:
+            test: ["CMD", "php-fpm-healthcheck"]
+            interval: 5s
+            timeout: 3s
+            retries: 10
+        deploy:
+            replicas: ${APP_REPLICAS:-1}
+            resources:
+                limits:
+                    memory: 1536M
+
+    # Nginx with the compiled storefront baked in (the `web` target).
+    nginx:
+        image: ${WEB_IMAGE:-ecommerce-platform-web:local}
+        build:
+            context: .
+            dockerfile: Dockerfile
+            target: web
+        restart: ${RESTART_POLICY:-unless-stopped}
+        environment:
+            # CIDR of the load balancer in front of this host, if any.
+            NGINX_TRUSTED_PROXIES: ${NGINX_TRUSTED_PROXIES:-127.0.0.1/32}
+        ports:
+            - "${APP_PORT:-8080}:80"
+        depends_on:
+            app:
+                condition: service_healthy
+        logging: *logging
+        deploy:
+            resources:
+                limits:
+                    memory: 256M
+
+    queue:
+        <<: *worker
+        command: ["php", "artisan", "queue:work", "redis", "--queue=high,default", "--tries=3", "--backoff=10", "--sleep=1", "--max-jobs=1000", "--max-time=3600"]
+        deploy:
+            replicas: ${QUEUE_REPLICAS:-1}
+            resources:
+                limits:
+                    memory: 384M
+
+    # Exactly one scheduler (abandoned carts, expired tokens, stuck payments).
+    scheduler:
+        <<: *worker
+        command: ["php", "artisan", "schedule:work"]
+
+    # RabbitMQ consumer: Elasticsearch catalogue sync
+    es-worker:
+        <<: *worker
+        command: ["php", "artisan", "rabbitmq:consume", "catalog-sync"]
+
+    # RabbitMQ consumer: analytics ETL into analytics_dw
+    etl-worker:
+        <<: *worker
+        command: ["php", "artisan", "rabbitmq:consume", "analytics-etl"]
+
+    # RabbitMQ consumer: notifications and PDF invoices
+    notification-worker:
+        <<: *worker
+        command: ["php", "artisan", "rabbitmq:consume", "notifications"]
+
+    # =========================================================================
+    # BACKING SERVICES (always on)
+    # Host ports bind to 127.0.0.1 only (FORWARD_BIND), so they are reachable
+    # from this machine, for a database client, and never from the internet.
+    # =========================================================================
+
+    # PostgreSQL 15: one server, two databases: core_db (transactions) and
+    # analytics_dw (star schema), created by docker/postgres.
+    postgres:
+        image: postgres:15
+        restart: ${RESTART_POLICY:-unless-stopped}
+        environment:
+            POSTGRES_DB: ${DB_DATABASE:-core_db}
+            POSTGRES_USER: ${DB_USERNAME:-postgres}
+            POSTGRES_PASSWORD: ${DB_PASSWORD:-secret}
+        ports:
+            - "${FORWARD_BIND:-127.0.0.1}:${FORWARD_DB_PORT:-5432}:5432"
+        volumes:
+            - postgres_data:/var/lib/postgresql/data
+            - ./docker/postgres/init-databases.sql:/docker-entrypoint-initdb.d/01-init-databases.sql:ro
+        healthcheck:
+            test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+            interval: 5s
+            timeout: 5s
+            retries: 20
+        shm_size: 256m
+        logging: *logging
+        deploy:
+            resources:
+                limits:
+                    memory: 2G
+
+    # MongoDB 8: the product catalogue (catalog_db). One document per product
+    # with its variants inside. Auth is always on; the root user is created on
+    # the first start from MONGODB_USERNAME / MONGODB_PASSWORD.
+    mongodb:
+        image: mongo:8.0
+        restart: ${RESTART_POLICY:-unless-stopped}
+        environment:
+            MONGO_INITDB_ROOT_USERNAME: ${MONGODB_USERNAME:-catalog}
+            MONGO_INITDB_ROOT_PASSWORD: ${MONGODB_PASSWORD:-secret}
+        # Small WiredTiger cache keeps local RAM use low; raise it in production.
+        command: ["mongod", "--wiredTigerCacheSizeGB", "${MONGODB_CACHE_GB:-0.25}"]
+        ports:
+            - "${FORWARD_BIND:-127.0.0.1}:${FORWARD_MONGODB_PORT:-27017}:27017"
+        volumes:
+            - mongodb_data:/data/db
+        healthcheck:
+            test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+            interval: 5s
+            timeout: 5s
+            retries: 20
+            start_period: 10s
+        logging: *logging
+        deploy:
+            resources:
+                limits:
+                    memory: 1G
+
+    # Redis 7: cache, queue, sessions, locks, rate limiter, JWT blocklist.
+    # Password-protected when REDIS_PASSWORD is set (required in production).
+    redis:
+        image: redis:7-alpine
+        restart: ${RESTART_POLICY:-unless-stopped}
+        environment:
+            REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+        command:
+            - sh
+            - -c
+            - |
+              p="$$REDIS_PASSWORD"; [ "$$p" = null ] && p=
+              exec redis-server $${p:+--requirepass "$$p"} --appendonly yes --maxmemory 512mb --maxmemory-policy noeviction
+        ports:
+            - "${FORWARD_BIND:-127.0.0.1}:${FORWARD_REDIS_PORT:-6379}:6379"
+        volumes:
+            - redis_data:/data
+        healthcheck:
+            test:
+                - CMD-SHELL
+                - p="$$REDIS_PASSWORD"; [ "$$p" = null ] && p=; [ -n "$$p" ] && export REDISCLI_AUTH="$$p"; redis-cli ping | grep -q PONG
+            interval: 5s
+            timeout: 5s
+            retries: 10
+        logging: *logging
+
+    # Elasticsearch 8: catalogue search (and logs-laravel-* for Kibana).
+    # Only on the private network: turn on xpack security + TLS if it is ever
+    # exposed or shared. Linux hosts need vm.max_map_count=262144.
+    elasticsearch:
+        image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
+        restart: ${RESTART_POLICY:-unless-stopped}
+        environment:
+            - discovery.type=single-node
+            - xpack.security.enabled=false
+            - xpack.security.http.ssl.enabled=false
+            - ES_JAVA_OPTS=-Xms${ES_HEAP:-512m} -Xmx${ES_HEAP:-512m}
+            - cluster.name=ecommerce-cluster
+        ports:
+            - "${FORWARD_BIND:-127.0.0.1}:${FORWARD_ES_PORT:-9200}:9200"
+        ulimits:
+            memlock: { soft: -1, hard: -1 }
+        volumes:
+            - es_data:/usr/share/elasticsearch/data
+        healthcheck:
+            test: ["CMD-SHELL", "curl -sf http://localhost:9200/_cluster/health | grep -vq '\"status\":\"red\"'"]
+            interval: 10s
+            timeout: 5s
+            retries: 15
+            start_period: 30s
+        logging: *logging
+
+    # RabbitMQ 3.13 with the management UI and Prometheus metrics (15692)
+    rabbitmq:
+        image: rabbitmq:3.13-management-alpine
+        restart: ${RESTART_POLICY:-unless-stopped}
+        environment:
+            RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-guest}
+            RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-guest}
+        command: >
+            sh -c "rabbitmq-plugins enable --offline rabbitmq_prometheus &&
+                   exec docker-entrypoint.sh rabbitmq-server"
+        ports:
+            - "${FORWARD_BIND:-127.0.0.1}:${FORWARD_RABBITMQ_PORT:-5672}:5672"
+            - "${FORWARD_BIND:-127.0.0.1}:${FORWARD_RABBITMQ_MGMT_PORT:-15672}:15672"
+            - "${FORWARD_BIND:-127.0.0.1}:${FORWARD_RABBITMQ_PROM_PORT:-15692}:15692"
+        volumes:
+            - rabbitmq_data:/var/lib/rabbitmq
+        healthcheck:
+            test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+            interval: 10s
+            timeout: 5s
+            retries: 10
+            start_period: 20s
+        logging: *logging
+
+    # =========================================================================
+    # DEVELOPMENT (profile: dev) - never needed in production
+    #   docker compose up -d dev     (or: make dev)
+    # The source is bind-mounted, so edits show up straight away. Uses the same
+    # postgres and redis as the full stack. Containers run as your host user
+    # (UID/GID, exported by the Makefile) so the files they write stay yours.
+    # =========================================================================
+    dev:
+        image: ecommerce-platform-php-dev:local
+        build:
+            context: .
+            dockerfile: docker/dev/php.Dockerfile
+        profiles: ["dev"]
+        user: "${UID:-1000}:${GID:-1000}"
+        # PHP's built-in server directly, not `artisan serve`: serve passes only a
+        # short allow-list of variables to its workers, so the values below would
+        # be ignored in favour of .env. Four workers so the SPA's parallel calls
+        # are not queued behind each other.
+        command: sh -c "cd public && exec php -S 0.0.0.0:8000 ../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php"
+        env_file:
+            - .env
+        environment:
+            <<: *php-env
+            APP_URL: http://localhost:${DEV_PORT:-8000}
+            # No workers needed: jobs run inline and events are not published.
+            QUEUE_CONNECTION: sync
+            RABBITMQ_ENABLED: "false"
+            # Search uses Elasticsearch when the full stack runs, otherwise the
+            # circuit breaker falls back to MongoDB within a second.
+            ELASTICSEARCH_TIMEOUT: 1
+            LOG_STACK: single
+            PHP_CLI_SERVER_WORKERS: 4
+            COMPOSER_HOME: /tmp/composer
+        ports:
+            - "${DEV_PORT:-8000}:8000"
+        volumes:
+            - .:/var/www/html
+        depends_on:
+            postgres:
+                condition: service_healthy
+            mongodb:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+
+    # Vite dev server with hot reload (Node 22, as Vite 8 needs)
+    vite:
+        image: node:22-alpine
+        profiles: ["dev"]
+        user: "${UID:-1000}:${GID:-1000}"
+        working_dir: /app
+        environment:
+            npm_config_cache: /tmp/.npm
+        command: sh -c "npm ci --no-audit --no-fund && exec npm run dev -- --host 0.0.0.0"
+        ports:
+            - "5173:5173"
+        volumes:
+            - .:/app
+
+    # =========================================================================
+    # OBSERVABILITY (profile: observability)
+    #   docker compose --profile observability up -d   (or: make up-obs)
+    # =========================================================================
+    fluent-bit:
+        image: fluent/fluent-bit:3.1
+        profiles: ["observability"]
+        restart: ${RESTART_POLICY:-unless-stopped}
+        volumes:
+            - app_logs:/var/log/laravel:ro
+            - ./docker/observability/fluent-bit/fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf:ro
+            - ./docker/observability/fluent-bit/parsers.conf:/fluent-bit/etc/parsers.conf:ro
+        depends_on:
+            elasticsearch:
+                condition: service_healthy
+
+    kibana:
+        image: docker.elastic.co/kibana/kibana:8.15.3
+        profiles: ["observability"]
+        restart: ${RESTART_POLICY:-unless-stopped}
+        ports:
+            - "${FORWARD_BIND:-127.0.0.1}:${FORWARD_KIBANA_PORT:-5601}:5601"
+        environment:
+            - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+            - XPACK_SECURITY_ENABLED=false
+            - NODE_OPTIONS=--max-old-space-size=512
+        depends_on:
+            elasticsearch:
+                condition: service_healthy
+
+    prometheus:
+        image: prom/prometheus:v2.55.0
+        profiles: ["observability"]
+        restart: ${RESTART_POLICY:-unless-stopped}
+        ports:
+            - "${FORWARD_BIND:-127.0.0.1}:${FORWARD_PROMETHEUS_PORT:-9090}:9090"
+        command:
+            - "--config.file=/etc/prometheus/prometheus.yml"
+            - "--storage.tsdb.path=/prometheus"
+            - "--storage.tsdb.retention.time=15d"
+            - "--web.enable-lifecycle"
+        volumes:
+            - ./docker/observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+            - ./docker/observability/prometheus/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
+            - prometheus_data:/prometheus
+        depends_on:
+            app:
+                condition: service_healthy
+            alertmanager:
+                condition: service_started
+
+    alertmanager:
+        image: prom/alertmanager:v0.27.0
+        profiles: ["observability"]
+        restart: ${RESTART_POLICY:-unless-stopped}
+        ports:
+            - "${FORWARD_BIND:-127.0.0.1}:${FORWARD_ALERTMANAGER_PORT:-9093}:9093"
+        volumes:
+            - ./docker/observability/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+            - alertmanager_data:/alertmanager
+
+    grafana:
+        image: grafana/grafana:11.3.0
+        profiles: ["observability"]
+        restart: ${RESTART_POLICY:-unless-stopped}
+        ports:
+            - "${FORWARD_BIND:-127.0.0.1}:${FORWARD_GRAFANA_PORT:-3001}:3000"
+        environment:
+            - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+            - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin123}
+            - GF_USERS_ALLOW_SIGN_UP=false
+        volumes:
+            - grafana_data:/var/lib/grafana
+            - ./docker/observability/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+            - ./docker/observability/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+            - ./docker/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+        depends_on:
+            - prometheus
+
+    postgres-exporter:
+        image: prometheuscommunity/postgres-exporter:v0.16.0
+        profiles: ["observability"]
+        restart: ${RESTART_POLICY:-unless-stopped}
+        environment:
+            DATA_SOURCE_NAME: "postgresql://${DB_USERNAME:-postgres}:${DB_PASSWORD:-secret}@postgres:5432/${DB_DATABASE:-core_db}?sslmode=disable"
+        depends_on:
+            postgres:
+                condition: service_healthy
+
+    mongodb-exporter:
+        image: percona/mongodb_exporter:0.43
+        profiles: ["observability"]
+        restart: ${RESTART_POLICY:-unless-stopped}
+        command: ["--mongodb.uri=mongodb://${MONGODB_USERNAME:-catalog}:${MONGODB_PASSWORD:-secret}@mongodb:27017/admin", "--collect-all", "--compatible-mode"]
+        depends_on:
+            mongodb:
+                condition: service_healthy
+
+    redis-exporter:
+        image: oliver006/redis_exporter:v1.66.0
+        profiles: ["observability"]
+        restart: ${RESTART_POLICY:-unless-stopped}
+        environment:
+            REDIS_ADDR: "redis://redis:6379"
+            REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+        depends_on:
+            redis:
+                condition: service_healthy
+
+    nginx-exporter:
+        image: nginx/nginx-prometheus-exporter:1.3.0
+        profiles: ["observability"]
+        restart: ${RESTART_POLICY:-unless-stopped}
+        command: ["-nginx.scrape-uri=http://nginx/nginx_status"]
+        depends_on:
+            - nginx
+
+    php-fpm-exporter:
+        image: hipages/php-fpm_exporter:2.2.0
+        profiles: ["observability"]
+        restart: ${RESTART_POLICY:-unless-stopped}
+        environment:
+            PHP_FPM_SCRAPE_URI: "tcp://app:9000/status"
+        depends_on:
+            app:
+                condition: service_healthy
+
+volumes:
+    postgres_data:
+    mongodb_data:
+    redis_data:
+    es_data:
+    rabbitmq_data:
+    prometheus_data:
+    alertmanager_data:
+    grafana_data:
+    app_logs:

@@ -1,0 +1,109 @@
+{
+  "title": "E-Commerce Modular Monolith Overview",
+  "uid": "ecommerce-overview",
+  "tags": ["ecommerce", "laravel", "observability"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "API Latency (p95 / p99)",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p95"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum(rate(http_request_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p99"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "HTTP Requests & 5xx Rate",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "sum(rate(http_requests_total[1m])) by (status)",
+          "legendFormat": "HTTP {{status}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "reqps" } }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Checkout Funnel & Flash Sale Oversell Attempts",
+      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "sum(increase(ecommerce_orders_placed_total[5m]))",
+          "legendFormat": "Orders Placed"
+        },
+        {
+          "expr": "sum(increase(ecommerce_cart_merges_total[5m]))",
+          "legendFormat": "Cart Merges"
+        },
+        {
+          "expr": "sum(increase(ecommerce_flash_sale_oversell_attempts_total[5m]))",
+          "legendFormat": "Blocked Oversell Attempts"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "RabbitMQ Queue Depth & Worker Failures",
+      "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "rabbitmq_queue_depth",
+          "legendFormat": "Queue {{queue}}"
+        },
+        {
+          "expr": "sum(rate(worker_job_failures_total[5m])) by (queue)",
+          "legendFormat": "Failures {{queue}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Redis Memory & Cache Hit Ratio",
+      "gridPos": { "x": 0, "y": 16, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "redis_memory_used_bytes",
+          "legendFormat": "Used Memory (bytes)"
+        },
+        {
+          "expr": "rate(redis_keyspace_hits_total[5m]) / clamp_min(rate(redis_keyspace_hits_total[5m]) + rate(redis_keyspace_misses_total[5m]), 0.001)",
+          "legendFormat": "Hit Ratio"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "PostgreSQL Active Connections & Locks",
+      "gridPos": { "x": 12, "y": 16, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "pg_stat_database_numbackends",
+          "legendFormat": "Connections {{datname}}"
+        },
+        {
+          "expr": "sum(pg_locks_count) by (mode)",
+          "legendFormat": "Locks {{mode}}"
+        }
+      ]
+    }
+  ]
+}

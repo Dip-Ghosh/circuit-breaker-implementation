@@ -1,0 +1,7 @@
+#!/bin/sh
+# Liveness check for PHP-FPM: asks the pool's ping endpoint over FastCGI.
+# Worker containers (queue, scheduler, consumers) do not run FPM; their
+# compose healthchecks use a different command.
+set -eu
+SCRIPT_NAME=/ping SCRIPT_FILENAME=/ping REQUEST_METHOD=GET \
+    cgi-fcgi -bind -connect 127.0.0.1:9000 2>/dev/null | grep -q pong
