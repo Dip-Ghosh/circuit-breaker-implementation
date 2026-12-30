@@ -85,3 +85,36 @@ groups:
         annotations:
           summary: "MongoDB catalogue database is unreachable"
           description: "Product pages, cart pricing and checkout read the catalogue from MongoDB. Check the mongodb container and /health/ready."
+
+      # 8. Elasticsearch unreachable (search falls back to MongoDB)
+      - alert: ElasticsearchDown
+        expr: elasticsearch_clusterinfo_up == 0
+        for: 1m
+        labels:
+          severity: critical
+          team: infrastructure
+        annotations:
+          summary: "Elasticsearch cluster is unreachable"
+          description: "Catalogue search and vector similarity are falling back to MongoDB. Check the elasticsearch container and cluster health."
+
+      # 9. Elasticsearch cluster health is red
+      - alert: ElasticsearchClusterRed
+        expr: elasticsearch_cluster_health_status{color="red"} == 1
+        for: 2m
+        labels:
+          severity: critical
+          team: infrastructure
+        annotations:
+          summary: "Elasticsearch cluster health is RED"
+          description: "One or more primary shards are unassigned. Check _cluster/health and _cat/shards."
+
+      # 10. Any Prometheus scrape target down
+      - alert: ScrapeTargetDown
+        expr: up == 0
+        for: 2m
+        labels:
+          severity: warning
+          team: infrastructure
+        annotations:
+          summary: "Prometheus target {{ $labels.job }} ({{ $labels.instance }}) is down"
+          description: "Prometheus has failed to scrape {{ $labels.job }} for over 2 minutes."
