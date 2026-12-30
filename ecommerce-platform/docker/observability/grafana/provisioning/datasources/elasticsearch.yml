@@ -1,0 +1,28 @@
+apiVersion: 1
+
+datasources:
+  - name: Elasticsearch Logs
+    uid: elasticsearch-logs
+    type: elasticsearch
+    access: proxy
+    url: http://elasticsearch:9200
+    editable: false
+    jsonData:
+      index: "logs-laravel-*"
+      timeField: "@timestamp"
+      logMessageField: "message"
+      logLevelField: "level_name"
+      maxConcurrentShardRequests: 5
+      includeFrozen: false
+
+  - name: Elasticsearch Products
+    uid: elasticsearch-products
+    type: elasticsearch
+    access: proxy
+    url: http://elasticsearch:9200
+    editable: false
+    jsonData:
+      index: "ecommerce_products"
+      timeField: "updated_at"
+      maxConcurrentShardRequests: 5
+      includeFrozen: false

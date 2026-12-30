@@ -1,0 +1,258 @@
+{
+  "title": "Infrastructure & Backing Services",
+  "uid": "infrastructure-services",
+  "tags": ["ecommerce", "infrastructure", "exporters"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Elasticsearch 8 (Search & Logs)",
+      "collapsed": false,
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 1 }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Cluster Health",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 1, "w": 4, "h": 4 },
+      "targets": [{ "expr": "max(elasticsearch_cluster_health_status{color=\"green\"}) * 2 + max(elasticsearch_cluster_health_status{color=\"yellow\"})", "refId": "A" }],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            { "type": "value", "options": { "0": { "text": "RED", "color": "red" }, "1": { "text": "YELLOW", "color": "orange" }, "2": { "text": "GREEN", "color": "green" } } }
+          ],
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "red", "value": null }, { "color": "orange", "value": 1 }, { "color": "green", "value": 2 }] }
+        }
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background", "graphMode": "none" }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Active Shards",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 4, "y": 1, "w": 4, "h": 4 },
+      "targets": [{ "expr": "elasticsearch_cluster_health_active_shards", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "short", "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }] } } },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Unassigned Shards",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 8, "y": 1, "w": 4, "h": 4 },
+      "targets": [{ "expr": "elasticsearch_cluster_health_unassigned_shards", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "short", "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 1 }] } } },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background", "graphMode": "none" }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Indexed Products",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 1, "w": 6, "h": 4 },
+      "targets": [{ "expr": "elasticsearch_indices_docs_primary{index=\"ecommerce_products\"}", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "short", "thresholds": { "mode": "absolute", "steps": [{ "color": "blue", "value": null }] } } },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Laravel Log Documents",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 18, "y": 1, "w": 6, "h": 4 },
+      "targets": [{ "expr": "sum(elasticsearch_indices_docs_primary{index=~\".ds-logs-laravel-.*\"}) or vector(0)", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "short", "thresholds": { "mode": "absolute", "steps": [{ "color": "purple", "value": null }] } } },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Elasticsearch JVM Heap Used vs Max",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 5, "w": 12, "h": 7 },
+      "targets": [
+        { "expr": "elasticsearch_jvm_memory_used_bytes{area=\"heap\"}", "legendFormat": "Heap Used", "refId": "A" },
+        { "expr": "elasticsearch_jvm_memory_max_bytes{area=\"heap\"}", "legendFormat": "Heap Max", "refId": "B" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "bytes" } }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Elasticsearch Indexing & Search Rates",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 5, "w": 12, "h": 7 },
+      "targets": [
+        { "expr": "sum(rate(elasticsearch_indices_indexing_index_total[5m]))", "legendFormat": "Indexing / sec", "refId": "A" },
+        { "expr": "sum(rate(elasticsearch_indices_search_query_total[5m]))", "legendFormat": "Search Queries / sec", "refId": "B" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ops" } }
+    },
+    {
+      "id": 10,
+      "type": "row",
+      "title": "PostgreSQL 15 (core_db & analytics_dw)",
+      "collapsed": false,
+      "gridPos": { "x": 0, "y": 12, "w": 24, "h": 1 }
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Connections by Database",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 13, "w": 8, "h": 7 },
+      "targets": [{ "expr": "pg_stat_database_numbackends{datname!=\"\"}", "legendFormat": "{{datname}}", "refId": "A" }]
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Transactions / sec (Commit vs Rollback)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 8, "y": 13, "w": 8, "h": 7 },
+      "targets": [
+        { "expr": "rate(pg_stat_database_xact_commit{datname=~\"core_db|analytics_dw\"}[5m])", "legendFormat": "Commit {{datname}}", "refId": "A" },
+        { "expr": "rate(pg_stat_database_xact_rollback{datname=~\"core_db|analytics_dw\"}[5m])", "legendFormat": "Rollback {{datname}}", "refId": "B" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ops" } }
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Cache Hit Ratio",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 16, "y": 13, "w": 8, "h": 7 },
+      "targets": [
+        {
+          "expr": "rate(pg_stat_database_blks_hit{datname=~\"core_db|analytics_dw\"}[5m]) / clamp_min(rate(pg_stat_database_blks_hit{datname=~\"core_db|analytics_dw\"}[5m]) + rate(pg_stat_database_blks_read{datname=~\"core_db|analytics_dw\"}[5m]), 0.001)",
+          "legendFormat": "{{datname}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 } }
+    },
+    {
+      "id": 20,
+      "type": "row",
+      "title": "MongoDB 8 (catalog_db)",
+      "collapsed": false,
+      "gridPos": { "x": 0, "y": 20, "w": 24, "h": 1 }
+    },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "MongoDB Connections",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 21, "w": 8, "h": 7 },
+      "targets": [
+        { "expr": "mongodb_ss_connections{conn_type=~\"current|active|available\"}", "legendFormat": "{{conn_type}}", "refId": "A" }
+      ]
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "MongoDB Operations / sec",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 8, "y": 21, "w": 8, "h": 7 },
+      "targets": [
+        { "expr": "rate(mongodb_ss_opcounters[5m])", "legendFormat": "{{legacy_op_type}}", "refId": "A" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ops" } }
+    },
+    {
+      "id": 23,
+      "type": "timeseries",
+      "title": "WiredTiger Cache Used vs Max",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 16, "y": 21, "w": 8, "h": 7 },
+      "targets": [
+        { "expr": "mongodb_ss_wt_cache_bytes_currently_in_the_cache", "legendFormat": "Used", "refId": "A" },
+        { "expr": "mongodb_ss_wt_cache_maximum_bytes_configured", "legendFormat": "Configured Max", "refId": "B" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "bytes" } }
+    },
+    {
+      "id": 30,
+      "type": "row",
+      "title": "Redis 7 & RabbitMQ 3.13",
+      "collapsed": false,
+      "gridPos": { "x": 0, "y": 28, "w": 24, "h": 1 }
+    },
+    {
+      "id": 31,
+      "type": "timeseries",
+      "title": "Redis Memory & Evictions",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 29, "w": 8, "h": 7 },
+      "targets": [
+        { "expr": "redis_memory_used_bytes", "legendFormat": "Used", "refId": "A" },
+        { "expr": "redis_memory_max_bytes", "legendFormat": "Max", "refId": "B" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "bytes" } }
+    },
+    {
+      "id": 32,
+      "type": "timeseries",
+      "title": "Redis Commands / sec & Clients",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 8, "y": 29, "w": 8, "h": 7 },
+      "targets": [
+        { "expr": "rate(redis_commands_processed_total[5m])", "legendFormat": "Commands / sec", "refId": "A" },
+        { "expr": "redis_connected_clients", "legendFormat": "Connected Clients", "refId": "B" }
+      ]
+    },
+    {
+      "id": 33,
+      "type": "timeseries",
+      "title": "RabbitMQ Messages & Consumers",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 16, "y": 29, "w": 8, "h": 7 },
+      "targets": [
+        { "expr": "rabbitmq_queue_messages_ready", "legendFormat": "Ready", "refId": "A" },
+        { "expr": "rabbitmq_queue_messages_unacked", "legendFormat": "Unacked", "refId": "B" },
+        { "expr": "rabbitmq_queue_consumers", "legendFormat": "Consumers", "refId": "C" },
+        { "expr": "rabbitmq_connections", "legendFormat": "Connections", "refId": "D" }
+      ]
+    },
+    {
+      "id": 40,
+      "type": "row",
+      "title": "Nginx & PHP-FPM",
+      "collapsed": false,
+      "gridPos": { "x": 0, "y": 36, "w": 24, "h": 1 }
+    },
+    {
+      "id": 41,
+      "type": "timeseries",
+      "title": "Nginx Connections",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 37, "w": 12, "h": 7 },
+      "targets": [
+        { "expr": "nginx_connections_active", "legendFormat": "Active", "refId": "A" },
+        { "expr": "nginx_connections_reading", "legendFormat": "Reading", "refId": "B" },
+        { "expr": "nginx_connections_writing", "legendFormat": "Writing", "refId": "C" },
+        { "expr": "nginx_connections_waiting", "legendFormat": "Waiting", "refId": "D" }
+      ]
+    },
+    {
+      "id": 42,
+      "type": "timeseries",
+      "title": "PHP-FPM Worker Processes & Listen Queue",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 37, "w": 12, "h": 7 },
+      "targets": [
+        { "expr": "phpfpm_active_processes", "legendFormat": "Active", "refId": "A" },
+        { "expr": "phpfpm_idle_processes", "legendFormat": "Idle", "refId": "B" },
+        { "expr": "phpfpm_total_processes", "legendFormat": "Total", "refId": "C" },
+        { "expr": "phpfpm_listen_queue", "legendFormat": "Listen Queue", "refId": "D" }
+      ]
+    }
+  ]
+}
