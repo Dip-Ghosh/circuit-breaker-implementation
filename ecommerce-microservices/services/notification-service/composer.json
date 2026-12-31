@@ -1,0 +1,76 @@
+{
+    "$schema": "https://getcomposer.org/schema.json",
+    "name": "ecommerce/notification-service",
+    "type": "project",
+    "description": "haat. notification-service: e-mail, SMS, push and in-app notifications, audit trail and clickstream on Apache Cassandra.",
+    "keywords": [
+        "laravel",
+        "cassandra",
+        "rabbitmq",
+        "notifications"
+    ],
+    "license": "MIT",
+    "require": {
+        "php": "^8.3",
+        "firebase/php-jwt": "^7.3",
+        "laravel/framework": "^13.50",
+        "laravel/tinker": "^3.0",
+        "league/flysystem-aws-s3-v3": "^3.29",
+        "minishlink/web-push": "^11.0",
+        "mroosz/php-cassandra": "^1.2",
+        "php-amqplib/php-amqplib": "^3.8",
+        "predis/predis": "^3.9",
+        "promphp/prometheus_client_php": "^2.15"
+    },
+    "require-dev": {
+        "fakerphp/faker": "^1.23",
+        "laravel/pail": "^1.2.5",
+        "laravel/pao": "^1.0.6",
+        "laravel/pint": "^1.27",
+        "mockery/mockery": "^1.6",
+        "nunomaduro/collision": "^8.6",
+        "phpunit/phpunit": "^12.5.12"
+    },
+    "autoload": {
+        "psr-4": {
+            "App\\": "app/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": [
+            "@php artisan config:clear --ansi",
+            "@php vendor/bin/phpunit --testsuite=Unit,Feature"
+        ],
+        "test:integration": [
+            "@php artisan config:clear --ansi",
+            "@php vendor/bin/phpunit --testsuite=Integration"
+        ],
+        "post-autoload-dump": [
+            "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
+            "@php artisan package:discover --ansi"
+        ],
+        "pre-package-uninstall": [
+            "Illuminate\\Foundation\\ComposerScripts::prePackageUninstall"
+        ]
+    },
+    "extra": {
+        "laravel": {
+            "dont-discover": []
+        }
+    },
+    "config": {
+        "optimize-autoloader": true,
+        "preferred-install": "dist",
+        "sort-packages": true,
+        "allow-plugins": {
+            "php-http/discovery": true
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}

@@ -1,0 +1,13 @@
+[mysqld]
+# cart_order (cart-order-service). Sized for a laptop; raise the buffer pool in production.
+character-set-server = utf8mb4
+collation-server     = utf8mb4_0900_ai_ci
+skip-name-resolve
+max_connections      = 300
+innodb_buffer_pool_size = 192M
+innodb_log_file_size    = 64M
+innodb_lock_wait_timeout = 10
+innodb_flush_log_at_trx_commit = 1
+performance_schema   = OFF
+binlog_expire_logs_seconds = 259200
+default-time-zone    = '+00:00'

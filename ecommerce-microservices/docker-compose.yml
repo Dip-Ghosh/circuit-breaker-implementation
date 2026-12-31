@@ -1,0 +1,889 @@
+# haat. e-commerce platform: polyglot microservices (Express/TypeScript + Laravel),
+# one data store per bounded context, RabbitMQ between them, Nginx TLS edge in front.
+#
+#   ./scripts/setup.sh                         # once: secrets in .env, JWT keys, TLS cert
+#   docker compose up -d --build               # COMPOSE_PROFILES=core in .env
+#   docker compose --profile core --profile observability up -d
+#   docker compose --profile core --profile analytics up -d
+#   docker compose --profile testing run --rm k6 run /scripts/k6/flash_sale_race.js
+#
+# Profiles
+#   core           edge, gateway, 7 services (+ workers/schedulers), storefront, data stores   ~5 GB RAM
+#   analytics      object store (S3 API), lake ingestor, Airflow 3 + PySpark, analytics API   +2.5 GB
+#   observability  Prometheus, Grafana, exporters, Kibana, Filebeat                           +1.5 GB
+#   testing        k6, newman and the bash smoke/resilience runner (run on demand)
+#
+# Host ports (bound to 127.0.0.1): 9080 http, 9443 https, 15673 RabbitMQ UI, 8026 Mailpit,
+# 3300 Grafana, 9090 Prometheus, 5601 Kibana, 8081 Airflow, 8333 object store.
+# They differ from ../ecommerce-platform's so both stacks can run side by side.
+
+name: haat
+
+# ---------------------------------------------------------------------------
+# Shared fragments
+# ---------------------------------------------------------------------------
+x-node-env: &node-env
+  NODE_ENV: ${NODE_ENV:-production}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  REDIS_URL: redis://:${REDIS_PASSWORD:?run scripts/setup.sh}@redis:6379/0
+  RABBITMQ_URL: amqp://${RABBITMQ_USER:-ecommerce}:${RABBITMQ_PASSWORD:?run scripts/setup.sh}@rabbitmq:5672/%2F
+  JWT_ISSUER: auth-service
+  JWT_AUDIENCE: ecommerce
+  JWT_JWKS_URL: http://auth-service:3001/.well-known/jwks.json
+  JWT_PUBLIC_KEY_PATH: /run/secrets/jwt/jwt-public.pem
+  INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?run scripts/setup.sh}
+  TRUST_PROXY: loopback, linklocal, uniquelocal
+  UV_THREADPOOL_SIZE: "8"
+
+x-laravel-env: &laravel-env
+  APP_ENV: ${APP_ENV:-production}
+  APP_DEBUG: "false"
+  LOG_CHANNEL: stderr_json
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  CACHE_STORE: redis
+  SESSION_DRIVER: array
+  QUEUE_CONNECTION: sync
+  REDIS_CLIENT: phpredis
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  REDIS_PASSWORD: ${REDIS_PASSWORD:?run scripts/setup.sh}
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_PORT: "5672"
+  RABBITMQ_USER: ${RABBITMQ_USER:-ecommerce}
+  RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?run scripts/setup.sh}
+  RABBITMQ_VHOST: /
+  JWT_ISSUER: auth-service
+  JWT_AUDIENCE: ecommerce
+  JWT_JWKS_URL: http://auth-service:3001/.well-known/jwks.json
+  JWT_PUBLIC_KEY_PATH: /run/secrets/jwt/jwt-public.pem
+  INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?run scripts/setup.sh}
+  AUTH_SERVICE_URL: http://auth-service:3001
+  CATALOG_SERVICE_URL: http://catalog-service:3002
+  CART_ORDER_SERVICE_URL: http://cart-order-service:8080
+  INVENTORY_SERVICE_URL: http://inventory-service:8080
+  PAYMENT_SERVICE_URL: http://payment-service:8080
+  LAKE_EXPORT_ENABLED: ${LAKE_EXPORT_ENABLED:-false}
+  LAKE_S3_ENDPOINT: http://object-store:8333
+  LAKE_S3_REGION: us-east-1
+  LAKE_S3_BUCKET: lake
+  LAKE_S3_KEY: ${LAKE_S3_ACCESS_KEY:-lake}
+  LAKE_S3_SECRET: ${LAKE_S3_SECRET_KEY:-}
+  PHP_OPCACHE_ENABLE: "1"
+  PHP_FPM_PM_CONTROL: static
+  PHP_FPM_PM_MAX_CHILDREN: "12"
+  SSL_MODE: "off"
+  HEALTHCHECK_PATH: /health/live
+
+x-jwt-public: &jwt-public
+  - ./infra/keys/jwt-public.pem:/run/secrets/jwt/jwt-public.pem:ro
+
+x-core: &core
+  profiles: [core]
+  restart: unless-stopped
+  networks: [backend]
+  logging: &logging
+    driver: json-file
+    options: { max-size: "20m", max-file: "3" }
+
+# Workers and schedulers reuse their service's image with another command.
+# They never migrate (RUN_MIGRATIONS=false) and start once their API is healthy.
+x-laravel-process: &laravel-process
+  <<: *core
+  stop_signal: SIGTERM
+  stop_grace_period: 30s
+  healthcheck: { disable: true }
+  volumes: *jwt-public
+
+services:
+  # ===========================================================================
+  # Edge: TLS termination (Nginx) -> API gateway (Express)
+  # ===========================================================================
+  edge-proxy:
+    <<: *core
+    image: nginx:1.31-alpine
+    ports:
+      - "${EDGE_BIND:-127.0.0.1}:${EDGE_HTTP_PORT:-9080}:80"
+      - "${EDGE_BIND:-127.0.0.1}:${EDGE_HTTPS_PORT:-9443}:443"
+    volumes:
+      - ./gateway/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./infra/certs:/etc/nginx/certs:ro
+    depends_on:
+      api-gateway: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/edge/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks: [edge]
+    mem_limit: 64m
+
+  api-gateway:
+    <<: *core
+    build: ./gateway/api-gateway
+    image: haat/api-gateway:local
+    environment:
+      <<: *node-env
+      SERVICE_NAME: api-gateway
+      PORT: "8000"
+      AUTH_SERVICE_URL: http://auth-service:3001
+      CATALOG_SERVICE_URL: http://catalog-service:3002
+      REALTIME_SERVICE_URL: http://realtime-service:3003
+      CART_ORDER_SERVICE_URL: http://cart-order-service:8080
+      INVENTORY_SERVICE_URL: http://inventory-service:8080
+      PAYMENT_SERVICE_URL: http://payment-service:8080
+      NOTIFICATION_SERVICE_URL: http://notification-service:8080
+      ANALYTICS_API_URL: http://analytics-api:8090
+      STOREFRONT_URL: http://storefront:3000
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://localhost:9443,http://localhost:9080}
+      GATEWAY_BYPASS_TOKEN: ${GATEWAY_BYPASS_TOKEN:-}
+      AUTH_BLOCKLIST_FAIL_MODE: ${AUTH_BLOCKLIST_FAIL_MODE:-open}
+      IPBAN_THRESHOLD: ${IPBAN_THRESHOLD:-100}
+      IPBAN_WINDOW_SECONDS: ${IPBAN_WINDOW_SECONDS:-60}
+      IPBAN_TTL_SECONDS: ${IPBAN_TTL_SECONDS:-900}
+      IP_DENYLIST_CIDRS: ${IP_DENYLIST_CIDRS:-}
+      GEO_BLOCK_MODE: ${GEO_BLOCK_MODE:-denylist}
+      GEO_COUNTRIES: ${GEO_COUNTRIES:-KP}
+      GEO_COUNTRY_HEADER: ${GEO_COUNTRY_HEADER:-X-Geo-Country}
+      GEOIP_MMDB_PATH: ${GEOIP_MMDB_PATH:-}
+    volumes: *jwt-public
+    depends_on:
+      redis: { condition: service_healthy }
+      auth-service: { condition: service_healthy }
+    networks: [edge, backend]
+    mem_limit: 256m
+
+  # ===========================================================================
+  # Express (TypeScript) services
+  # ===========================================================================
+  auth-service:
+    <<: *core
+    build: ./services/auth-service
+    image: haat/auth-service:local
+    environment:
+      <<: *node-env
+      SERVICE_NAME: auth-service
+      PORT: "3001"
+      DATABASE_URL: postgres://auth:${AUTH_DB_PASSWORD:?run scripts/setup.sh}@postgres:5432/auth_db
+      JWT_PRIVATE_KEY_PATH: /run/secrets/jwt/jwt-private.pem
+      JWT_ACCESS_TTL_SECONDS: "900"
+      REFRESH_TTL_DAYS: "7"
+      REFRESH_REUSE_GRACE_SECONDS: "10"
+      REFRESH_GRACE_ENCRYPTION_KEY: ${REFRESH_GRACE_ENCRYPTION_KEY:?run scripts/setup.sh}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      LOGIN_MAX_ATTEMPTS: "5"
+      LOGIN_LOCKOUT_MINUTES: "15"
+      LOGIN_IP_FAILURE_THRESHOLD: "20"
+      LOGIN_IP_FAILURE_WINDOW_SECONDS: "600"
+      LOGIN_IP_BAN_SECONDS: "1800"
+      SEED_ON_BOOT: ${SEED_ON_BOOT:-true}
+      SEED_CUSTOMERS: ${SEED_CUSTOMERS:-1000}
+      SEED_DEFAULT_PASSWORD: ${SEED_DEFAULT_PASSWORD:-Haat@2026!}
+    volumes:
+      - ./infra/keys:/run/secrets/jwt:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    mem_limit: 256m
+
+  catalog-service:
+    <<: *core
+    build: ./services/catalog-service
+    image: haat/catalog-service:local
+    environment: &catalog-env
+      <<: *node-env
+      SERVICE_NAME: catalog-service
+      PORT: "3002"
+      MONGO_URL: mongodb://catalog:${CATALOG_DB_PASSWORD:?run scripts/setup.sh}@mongo:27017/catalog?replicaSet=rs0&authSource=catalog
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+      ES_INDEX_ALIAS: products
+      INVENTORY_SERVICE_URL: http://inventory-service:8080
+      GRAPHQL_INTROSPECTION: ${GRAPHQL_INTROSPECTION:-true}
+      SEED_ON_BOOT: ${SEED_ON_BOOT:-true}
+    volumes: *jwt-public
+    depends_on:
+      mongo: { condition: service_healthy }
+      elasticsearch: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    mem_limit: 384m
+
+  catalog-worker:
+    <<: *core
+    image: haat/catalog-service:local
+    command: ["node", "dist/worker.js"]
+    environment:
+      <<: *catalog-env
+      SERVICE_NAME: catalog-worker
+      SEED_ON_BOOT: "false"
+    volumes: *jwt-public
+    healthcheck: { disable: true }
+    depends_on:
+      catalog-service: { condition: service_healthy }
+    mem_limit: 256m
+
+  realtime-service:
+    <<: *core
+    build: ./services/realtime-service
+    image: haat/realtime-service:local
+    deploy:
+      replicas: 2          # two sockets servers behind one name: the Redis adapter fans events out
+    environment:
+      <<: *node-env
+      SERVICE_NAME: realtime-service
+      PORT: "3003"
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://localhost:9443,http://localhost:9080}
+    volumes: *jwt-public
+    depends_on:
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      auth-service: { condition: service_healthy }
+    mem_limit: 192m
+
+  # ===========================================================================
+  # Laravel services: API (nginx + PHP-FPM, migrates on start), worker, scheduler
+  # ===========================================================================
+  cart-order-service:
+    <<: *core
+    build: ./services/cart-order-service
+    image: haat/cart-order-service:local
+    environment: &cart-order-env
+      <<: *laravel-env
+      SERVICE_NAME: cart-order-service
+      APP_KEY: ${CART_ORDER_APP_KEY:?run scripts/setup.sh}
+      DB_CONNECTION: mysql
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_DATABASE: cart_order
+      DB_USERNAME: cart_order
+      DB_PASSWORD: ${CART_ORDER_DB_PASSWORD:?run scripts/setup.sh}
+      REDIS_PREFIX: "co:"
+      MESSAGING_QUEUE: cart-order.events
+      CHECKOUT_ALLOW_ASYNC_RESERVATION_FALLBACK: "true"
+      RESERVATION_TTL_SECONDS: "600"
+      IDEMPOTENCY_TTL_HOURS: "24"
+      CART_ABANDON_AFTER_MINUTES: "120"
+      SEED_ON_BOOT: ${SEED_ON_BOOT:-true}
+    volumes: *jwt-public
+    depends_on:
+      mysql: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    mem_limit: 384m
+
+  cart-order-worker:
+    <<: *laravel-process
+    image: haat/cart-order-service:local
+    command: ["php", "/var/www/html/artisan", "messaging:work"]
+    environment: { <<: *cart-order-env, RUN_MIGRATIONS: "false", SEED_ON_BOOT: "false" }
+    depends_on: { cart-order-service: { condition: service_healthy } }
+    mem_limit: 160m
+
+  cart-order-scheduler:
+    <<: *laravel-process
+    image: haat/cart-order-service:local
+    command: ["php", "/var/www/html/artisan", "schedule:work"]
+    environment: { <<: *cart-order-env, RUN_MIGRATIONS: "false", SEED_ON_BOOT: "false" }
+    depends_on: { cart-order-service: { condition: service_healthy } }
+    mem_limit: 128m
+
+  inventory-service:
+    <<: *core
+    build: ./services/inventory-service
+    image: haat/inventory-service:local
+    environment: &inventory-env
+      <<: *laravel-env
+      SERVICE_NAME: inventory-service
+      APP_KEY: ${INVENTORY_APP_KEY:?run scripts/setup.sh}
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_DATABASE: inventory_db
+      DB_USERNAME: inventory
+      DB_PASSWORD: ${INVENTORY_DB_PASSWORD:?run scripts/setup.sh}
+      REDIS_PREFIX: "inv:"
+      MESSAGING_QUEUE: inventory.events
+      RESERVATION_TTL_SECONDS: "600"
+      ORDER_PAYMENT_WINDOW_SECONDS: "900"
+      LOW_STOCK_THRESHOLD: "10"
+      FLASH_SALE_PG_LOCK_TIMEOUT_MS: "2000"
+      PHP_FPM_PM_MAX_CHILDREN: "24"
+      SEED_ON_BOOT: ${SEED_ON_BOOT:-true}
+    volumes: *jwt-public
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    mem_limit: 512m
+
+  inventory-worker:
+    <<: *laravel-process
+    image: haat/inventory-service:local
+    command: ["php", "/var/www/html/artisan", "messaging:work"]
+    environment: { <<: *inventory-env, RUN_MIGRATIONS: "false", SEED_ON_BOOT: "false" }
+    depends_on: { inventory-service: { condition: service_healthy } }
+    mem_limit: 160m
+
+  inventory-scheduler:
+    <<: *laravel-process
+    image: haat/inventory-service:local
+    command: ["php", "/var/www/html/artisan", "schedule:work"]
+    environment: { <<: *inventory-env, RUN_MIGRATIONS: "false", SEED_ON_BOOT: "false" }
+    depends_on: { inventory-service: { condition: service_healthy } }
+    mem_limit: 128m
+
+  payment-service:
+    <<: *core
+    build: ./services/payment-service
+    image: haat/payment-service:local
+    environment: &payment-env
+      <<: *laravel-env
+      SERVICE_NAME: payment-service
+      APP_KEY: ${PAYMENT_APP_KEY:?run scripts/setup.sh}
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_DATABASE: payment_db
+      DB_USERNAME: payment
+      DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?run scripts/setup.sh}
+      REDIS_PREFIX: "pay:"
+      MESSAGING_QUEUE: payment.events
+      PAYMENT_TTL_MINUTES: "15"
+      PAYMENT_SANDBOX: "true"
+      PAYMENT_WEBHOOK_BASE_URL: http://payment-service:8080
+      STOREFRONT_PUBLIC_URL: ${STOREFRONT_PUBLIC_URL:-https://localhost:9443}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:?run scripts/setup.sh}
+      BKASH_WEBHOOK_SECRET: ${BKASH_WEBHOOK_SECRET:?run scripts/setup.sh}
+      SSLCOMMERZ_STORE_ID: ${SSLCOMMERZ_STORE_ID:-haat_sandbox}
+      SSLCOMMERZ_STORE_PASSWORD: ${SSLCOMMERZ_STORE_PASSWORD:?run scripts/setup.sh}
+      SSLCOMMERZ_WEBHOOK_SECRET: ${SSLCOMMERZ_WEBHOOK_SECRET:?run scripts/setup.sh}
+      SEED_ON_BOOT: ${SEED_ON_BOOT:-true}
+    volumes: *jwt-public
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    mem_limit: 384m
+
+  payment-worker:
+    <<: *laravel-process
+    image: haat/payment-service:local
+    command: ["php", "/var/www/html/artisan", "messaging:work"]
+    environment: { <<: *payment-env, RUN_MIGRATIONS: "false", SEED_ON_BOOT: "false" }
+    depends_on: { payment-service: { condition: service_healthy } }
+    mem_limit: 160m
+
+  payment-scheduler:
+    <<: *laravel-process
+    image: haat/payment-service:local
+    command: ["php", "/var/www/html/artisan", "schedule:work"]
+    environment: { <<: *payment-env, RUN_MIGRATIONS: "false", SEED_ON_BOOT: "false" }
+    depends_on: { payment-service: { condition: service_healthy } }
+    mem_limit: 128m
+
+  notification-service:
+    <<: *core
+    build: ./services/notification-service
+    image: haat/notification-service:local
+    environment: &notification-env
+      <<: *laravel-env
+      SERVICE_NAME: notification-service
+      APP_KEY: ${NOTIFICATION_APP_KEY:?run scripts/setup.sh}
+      DB_CONNECTION: sqlite
+      DB_DATABASE: ":memory:"
+      REDIS_PREFIX: "notif:"
+      MESSAGING_QUEUE: notification.events
+      CASSANDRA_HOSTS: cassandra
+      CASSANDRA_PORT: "9042"
+      CASSANDRA_KEYSPACE: notifications
+      CASSANDRA_REPLICATION: "{'class': 'SimpleStrategy', 'replication_factor': 1}"
+      MAIL_MAILER: smtp
+      MAIL_HOST: mailpit
+      MAIL_PORT: "1025"
+      MAIL_SCHEME: smtp
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-orders@haat.local}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-haat.}
+      SMS_DRIVER: ${SMS_DRIVER:-log}
+      PUSH_DRIVER: ${PUSH_DRIVER:-log}
+      STAFF_ALERT_EMAIL: ${STAFF_ALERT_EMAIL:-operations@haat.local}
+      SEED_ON_BOOT: "false"
+    volumes: *jwt-public
+    depends_on:
+      cassandra: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    mem_limit: 256m
+
+  notification-worker:
+    <<: *laravel-process
+    image: haat/notification-service:local
+    command: ["php", "/var/www/html/artisan", "messaging:work"]
+    environment: { <<: *notification-env, RUN_MIGRATIONS: "false" }
+    depends_on:
+      notification-service: { condition: service_healthy }
+      mailpit: { condition: service_started }
+    mem_limit: 160m
+
+  notification-scheduler:
+    <<: *laravel-process
+    image: haat/notification-service:local
+    command: ["php", "/var/www/html/artisan", "schedule:work"]
+    environment: { <<: *notification-env, RUN_MIGRATIONS: "false" }
+    depends_on: { notification-service: { condition: service_healthy } }
+    mem_limit: 128m
+
+  # ===========================================================================
+  # Storefront (Nuxt 3 SSR)
+  # ===========================================================================
+  storefront:
+    <<: *core
+    build: ./frontend/storefront
+    image: haat/storefront:local
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      NUXT_API_BASE_INTERNAL: http://api-gateway:8000
+      NUXT_PUBLIC_API_BASE: ""
+      NUXT_PUBLIC_SITE_URL: ${STOREFRONT_PUBLIC_URL:-https://localhost:9443}
+      NUXT_PUBLIC_SOCKET_PATH: /socket.io
+    networks: [backend]
+    mem_limit: 256m
+
+  # ===========================================================================
+  # Data stores (one per bounded context) + broker + mail catcher
+  # ===========================================================================
+  postgres:
+    <<: *core
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?run scripts/setup.sh}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD}
+      INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD}
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD}
+      AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD}
+      ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD}
+    command: ["postgres", "-c", "max_connections=300", "-c", "shared_buffers=128MB", "-c", "log_min_duration_statement=500"]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 512m
+
+  mysql:
+    <<: *core
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?run scripts/setup.sh}
+      MYSQL_DATABASE: cart_order
+      MYSQL_USER: cart_order
+      MYSQL_PASSWORD: ${CART_ORDER_DB_PASSWORD:?run scripts/setup.sh}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./infra/mysql/conf.d:/etc/mysql/conf.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+    mem_limit: 640m
+
+  mongo:
+    <<: *core
+    image: mongo:8.0
+    # A single-node replica set: catalog-service needs multi-document transactions
+    # (product + outbox in one commit). The key file authenticates replica members.
+    entrypoint: ["bash", "-c", "cp /run/secrets/mongo-keyfile /tmp/keyfile && chmod 400 /tmp/keyfile && chown 999:999 /tmp/keyfile && exec docker-entrypoint.sh \"$$@\"", "--"]
+    command: ["mongod", "--replSet", "rs0", "--keyFile", "/tmp/keyfile", "--bind_ip_all", "--wiredTigerCacheSizeGB", "0.25"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?run scripts/setup.sh}
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD}
+    volumes:
+      - mongo-data:/data/db
+      - ./infra/mongo/keyfile:/run/secrets/mongo-keyfile:ro
+      - ./infra/mongo/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Initiates the replica set on first boot, then reports healthy once this node is PRIMARY.
+      test: ["CMD-SHELL", "mongosh --quiet -u root -p \"$$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin --eval \"try { rs.status().ok } catch (e) { rs.initiate({_id: 'rs0', members: [{_id: 0, host: 'mongo:27017'}]}).ok }; db.hello().isWritablePrimary ? quit(0) : quit(1)\""]
+      interval: 5s
+      timeout: 10s
+      retries: 40
+      start_period: 10s
+    mem_limit: 640m
+
+  elasticsearch:
+    <<: *core
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.2.3
+    environment:
+      discovery.type: single-node
+      cluster.name: haat-search
+      xpack.security.enabled: "false"      # development only: enable security + TLS in production
+      xpack.ml.enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+      action.destructive_requires_name: "true"
+    ulimits:
+      memlock: { soft: -1, hard: -1 }
+      nofile: { soft: 65536, hard: 65536 }
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 30s
+    mem_limit: 1g
+
+  cassandra:
+    <<: *core
+    image: cassandra:4.1
+    environment:
+      CASSANDRA_CLUSTER_NAME: haat-notifications
+      CASSANDRA_DC: dc1
+      CASSANDRA_ENDPOINT_SNITCH: GossipingPropertyFileSnitch
+      MAX_HEAP_SIZE: 512M
+      HEAP_NEWSIZE: 128M
+    volumes:
+      - cassandra-data:/var/lib/cassandra
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -e 'DESCRIBE KEYSPACES' >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 10s
+      retries: 30
+      start_period: 60s
+    mem_limit: 1280m
+
+  redis:
+    <<: *core
+    image: redis:8.10-alpine
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?run scripts/setup.sh}", "--appendonly", "yes", "--appendfsync", "everysec", "--maxmemory", "200mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    mem_limit: 256m
+
+  rabbitmq:
+    <<: *core
+    image: rabbitmq:4.4-management
+    hostname: rabbitmq
+    # No RABBITMQ_DEFAULT_USER: a node that imports definitions at boot never creates it.
+    # The account (RABBITMQ_USER / RABBITMQ_PASSWORD) is in users.json, written by scripts/setup.sh.
+    ports:
+      - "127.0.0.1:${RABBITMQ_MGMT_PORT:-15673}:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+      - ./infra/rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/20-ecommerce.conf:ro
+      - type: bind
+        source: ./infra/rabbitmq/definitions.json
+        target: /etc/rabbitmq/definitions.d/10-topology.json
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ./infra/rabbitmq/users.json
+        target: /etc/rabbitmq/definitions.d/00-users.json
+        read_only: true
+        bind: { create_host_path: false }
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 10s
+      timeout: 10s
+      retries: 18
+      start_period: 20s
+    mem_limit: 512m
+
+  mailpit:
+    <<: *core
+    image: axllent/mailpit:latest
+    ports:
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8026}:8025"
+    mem_limit: 64m
+
+  # ===========================================================================
+  # analytics: data lake (S3 API) -> PySpark ETL orchestrated by Airflow
+  # ===========================================================================
+  object-store:
+    # S3-compatible store for the lake in development. MinIO stopped publishing
+    # container images in 2025, so this uses SeaweedFS's S3 gateway; production uses S3.
+    profiles: [analytics]
+    image: chrislusf/seaweedfs:3.97
+    restart: unless-stopped
+    command: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-s3.config=/etc/seaweedfs/s3.json", "-volume.max=0", "-master.volumeSizeLimitMB=256"]
+    ports:
+      - "127.0.0.1:${OBJECT_STORE_PORT:-8333}:8333"
+    volumes:
+      - object-store-data:/data
+      - ./infra/object-store/s3.json:/etc/seaweedfs/s3.json:ro
+    networks: [backend]
+    logging: *logging
+    mem_limit: 384m
+
+  lake-ingestor:
+    profiles: [analytics]
+    build: ./analytics/lake-ingestor
+    image: haat/lake-ingestor:local
+    restart: unless-stopped
+    environment:
+      SERVICE_NAME: lake-ingestor
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-ecommerce}:${RABBITMQ_PASSWORD}@rabbitmq:5672/%2F
+      LAKE_S3_ENDPOINT: http://object-store:8333
+      LAKE_S3_REGION: us-east-1
+      LAKE_S3_BUCKET: lake
+      LAKE_S3_KEY: ${LAKE_S3_ACCESS_KEY:-lake}
+      LAKE_S3_SECRET: ${LAKE_S3_SECRET_KEY}
+      FLUSH_MAX_EVENTS: "5000"
+      FLUSH_MAX_SECONDS: "60"
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      object-store: { condition: service_started }
+    networks: [backend]
+    logging: *logging
+    mem_limit: 192m
+
+  analytics-api:
+    profiles: [analytics]
+    build: ./analytics/analytics-api
+    image: haat/analytics-api:local
+    restart: unless-stopped
+    environment:
+      SERVICE_NAME: analytics-api
+      PORT: "8090"
+      DATABASE_URL: postgresql://analytics:${ANALYTICS_DB_PASSWORD}@postgres:5432/analytics_db
+      JWT_JWKS_URL: http://auth-service:3001/.well-known/jwks.json
+      JWT_ISSUER: auth-service
+      JWT_AUDIENCE: ecommerce
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [backend]
+    logging: *logging
+    mem_limit: 192m
+
+  airflow-init:
+    profiles: [analytics]
+    build: ./analytics/airflow
+    image: haat/airflow:local
+    command: ["bash", "-c", "airflow db migrate && airflow users create --role Admin --username admin --password \"$$AIRFLOW_ADMIN_PASSWORD\" --firstname Data --lastname Platform --email data@haat.local || true"]
+    environment: &airflow-env
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD}@postgres:5432/airflow_db
+      AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY}
+      AIRFLOW__API__SECRET_KEY: ${AIRFLOW_SECRET_KEY}
+      AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_SECRET_KEY}
+      AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD}
+      LAKE_S3_ENDPOINT: http://object-store:8333
+      LAKE_S3_REGION: us-east-1
+      LAKE_S3_BUCKET: lake
+      LAKE_S3_KEY: ${LAKE_S3_ACCESS_KEY:-lake}
+      LAKE_S3_SECRET: ${LAKE_S3_SECRET_KEY}
+      ANALYTICS_DATABASE_URL: postgresql://analytics:${ANALYTICS_DB_PASSWORD}@postgres:5432/analytics_db
+      SPARK_MASTER_URL: ${SPARK_MASTER_URL:-local[2]}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+    volumes:
+      - ./analytics/airflow/dags:/opt/airflow/dags:ro
+      - ./analytics/spark/jobs:/opt/spark-jobs:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [backend]
+    logging: *logging
+
+  airflow-apiserver:
+    profiles: [analytics]
+    image: haat/airflow:local
+    command: ["api-server"]
+    restart: unless-stopped
+    environment: *airflow-env
+    ports:
+      - "127.0.0.1:${AIRFLOW_PORT:-8081}:8080"
+    volumes:
+      - ./analytics/airflow/dags:/opt/airflow/dags:ro
+      - ./analytics/spark/jobs:/opt/spark-jobs:ro
+    depends_on:
+      airflow-init: { condition: service_completed_successfully }
+    networks: [backend]
+    logging: *logging
+    mem_limit: 768m
+
+  airflow-scheduler:
+    profiles: [analytics]
+    image: haat/airflow:local
+    command: ["scheduler"]
+    restart: unless-stopped
+    environment: *airflow-env
+    volumes:
+      - ./analytics/airflow/dags:/opt/airflow/dags:ro
+      - ./analytics/spark/jobs:/opt/spark-jobs:ro
+    depends_on:
+      airflow-init: { condition: service_completed_successfully }
+    networks: [backend]
+    logging: *logging
+    mem_limit: 1536m           # Spark runs in local mode inside the task processes
+
+  airflow-dag-processor:
+    profiles: [analytics]
+    image: haat/airflow:local
+    command: ["dag-processor"]
+    restart: unless-stopped
+    environment: *airflow-env
+    volumes:
+      - ./analytics/airflow/dags:/opt/airflow/dags:ro
+    depends_on:
+      airflow-init: { condition: service_completed_successfully }
+    networks: [backend]
+    logging: *logging
+    mem_limit: 384m
+
+  # ===========================================================================
+  # observability: metrics (Prometheus + Grafana) and logs (Filebeat -> ES -> Kibana)
+  # ===========================================================================
+  prometheus:
+    profiles: [observability]
+    image: quay.io/prometheus/prometheus:v3.8.1
+    restart: unless-stopped
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d", "--web.enable-lifecycle"]
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./infra/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    networks: [backend]
+    logging: *logging
+    mem_limit: 384m
+
+  grafana:
+    profiles: [observability]
+    image: grafana/grafana:12.3.1
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?run scripts/setup.sh}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3300}:3000"
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on: [prometheus]
+    networks: [backend]
+    logging: *logging
+    mem_limit: 256m
+
+  redis-exporter:
+    profiles: [observability]
+    image: oliver006/redis_exporter:v1.80.0
+    restart: unless-stopped
+    environment:
+      REDIS_ADDR: redis://redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    networks: [backend]
+    logging: *logging
+    mem_limit: 64m
+
+  postgres-exporter:
+    profiles: [observability]
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.18.1
+    restart: unless-stopped
+    environment:
+      DATA_SOURCE_NAME: postgresql://postgres:${POSTGRES_SUPERUSER_PASSWORD}@postgres:5432/postgres?sslmode=disable
+    networks: [backend]
+    logging: *logging
+    mem_limit: 64m
+
+  kibana:
+    profiles: [observability]
+    image: docker.elastic.co/kibana/kibana:9.2.3
+    restart: unless-stopped
+    environment:
+      ELASTICSEARCH_HOSTS: '["http://elasticsearch:9200"]'
+      XPACK_SECURITY_ENABLED: "false"
+    ports:
+      - "127.0.0.1:${KIBANA_PORT:-5601}:5601"
+    networks: [backend]
+    logging: *logging
+    mem_limit: 768m
+
+  filebeat:
+    # Ships every container's JSON log lines to Elasticsearch (data stream logs-haat-*).
+    # Development shares the search cluster; production ships to a separate logging cluster.
+    profiles: [observability]
+    image: docker.elastic.co/beats/filebeat:9.2.3
+    restart: unless-stopped
+    user: root
+    command: ["filebeat", "-e", "--strict.perms=false"]
+    volumes:
+      - ./infra/filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [backend]
+    logging: *logging
+    mem_limit: 192m
+
+  # ===========================================================================
+  # testing: on-demand runners (docker compose --profile testing run --rm <name> ...)
+  # ===========================================================================
+  k6:
+    profiles: [testing]
+    image: ghcr.io/grafana/k6:1.4.2
+    environment:
+      BASE_URL: https://edge-proxy
+      GATEWAY_BYPASS_TOKEN: ${GATEWAY_BYPASS_TOKEN:-}
+      SEED_DEFAULT_PASSWORD: ${SEED_DEFAULT_PASSWORD:-Haat@2026!}
+      K6_INSECURE_SKIP_TLS_VERIFY: "true"
+    volumes:
+      - ./tests/automation:/scripts:ro
+    networks: [edge]
+
+  newman:
+    profiles: [testing]
+    image: postman/newman:6-alpine
+    working_dir: /etc/newman
+    volumes:
+      - ./tests/automation/postman:/etc/newman
+    networks: [edge]
+
+  qa-runner:
+    # bash + curl + jq + openssl, for smoke_test.sh and the resilience script from inside the network.
+    profiles: [testing]
+    build: ./tests/automation
+    image: haat/qa-runner:local
+    environment:
+      BASE_URL: https://edge-proxy
+      GATEWAY_BYPASS_TOKEN: ${GATEWAY_BYPASS_TOKEN:-}
+      SEED_DEFAULT_PASSWORD: ${SEED_DEFAULT_PASSWORD:-Haat@2026!}
+      BKASH_WEBHOOK_SECRET: ${BKASH_WEBHOOK_SECRET}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET}
+    volumes:
+      - ./tests/automation:/qa:ro
+    working_dir: /qa
+    networks: [edge]
+
+networks:
+  edge: {}
+  backend: {}
+
+volumes:
+  postgres-data: {}
+  mysql-data: {}
+  mongo-data: {}
+  es-data: {}
+  cassandra-data: {}
+  redis-data: {}
+  rabbitmq-data: {}
+  object-store-data: {}
+  prometheus-data: {}
+  grafana-data: {}

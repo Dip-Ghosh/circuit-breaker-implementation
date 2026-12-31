@@ -1,0 +1,80 @@
+{
+    "$schema": "https://getcomposer.org/schema.json",
+    "name": "haat/payment-service",
+    "type": "project",
+    "description": "haat. payment-service: payments, provider webhooks and the double-entry ledger (Laravel 13).",
+    "keywords": [
+        "payments",
+        "ledger",
+        "webhooks",
+        "laravel"
+    ],
+    "license": "MIT",
+    "require": {
+        "php": "^8.3",
+        "ext-json": "*",
+        "ext-pdo": "*",
+        "firebase/php-jwt": "^7.3",
+        "laravel/framework": "^13.50",
+        "league/flysystem-aws-s3-v3": "^3.35",
+        "php-amqplib/php-amqplib": "^3.8",
+        "predis/predis": "^3.9",
+        "promphp/prometheus_client_php": "^2.15"
+    },
+    "require-dev": {
+        "fakerphp/faker": "^1.23",
+        "laravel/pint": "^1.27",
+        "mockery/mockery": "^1.6",
+        "nunomaduro/collision": "^8.6",
+        "phpunit/phpunit": "^12.5.12"
+    },
+    "autoload": {
+        "psr-4": {
+            "App\\": "app/",
+            "Database\\Factories\\": "database/factories/",
+            "Database\\Seeders\\": "database/seeders/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": [
+            "@php artisan config:clear --ansi",
+            "@php vendor/bin/phpunit --testsuite Unit,Feature"
+        ],
+        "test:integration": [
+            "@php vendor/bin/phpunit --testsuite Integration"
+        ],
+        "post-autoload-dump": [
+            "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
+            "@php artisan package:discover --ansi"
+        ],
+        "pre-package-uninstall": [
+            "Illuminate\\Foundation\\ComposerScripts::prePackageUninstall"
+        ]
+    },
+    "extra": {
+        "laravel": {
+            "dont-discover": []
+        }
+    },
+    "config": {
+        "optimize-autoloader": true,
+        "preferred-install": "dist",
+        "sort-packages": true,
+        "process-timeout": 0,
+        "allow-plugins": {
+            "php-http/discovery": true
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true,
+    "suggest": {
+        "ext-redis": "Shared circuit-breaker state and Prometheus storage in containers (REDIS_CLIENT=phpredis)",
+        "ext-pdo_pgsql": "PostgreSQL (payment_db)",
+        "ext-bcmath": "Installed in the image; money parsing itself needs no extension"
+    }
+}
