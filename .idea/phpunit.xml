@@ -3,6 +3,7 @@
   <component name="PHPUnit">
     <option name="directories">
       <list>
+        <option value="$PROJECT_DIR$/ecommerce-platform/tests" />
         <option value="$PROJECT_DIR$/laravel-app/tests" />
       </list>
     </option>

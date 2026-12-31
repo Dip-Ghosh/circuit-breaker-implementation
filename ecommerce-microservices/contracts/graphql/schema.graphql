@@ -1,0 +1,220 @@
+# GraphQL aggregator served by catalog-service at POST /graphql (through the gateway).
+# It joins three owners into one read model for the storefront:
+#   catalog (MongoDB / Elasticsearch)  -> products, categories, list prices
+#   inventory-service /internal/stock   -> live stock        (DataLoader, 300 ms circuit breaker)
+#   inventory-service /internal/flash-sales -> live flash sales (cached 2 s)
+# A slow or failed inventory call never fails the query: stock resolves to null and
+# stockStatus to UNKNOWN, and the response carries extensions.degraded = ["inventory"].
+#
+# Limits: depth <= 8, complexity <= 1000, perPage <= 60, introspection off in production.
+# Money is in minor units (poisha / cents) with an ISO 4217 currency code.
+
+scalar DateTime
+scalar JSON
+
+type Query {
+  "One product by slug. Null when it does not exist or is not active."
+  product(slug: String!): Product
+
+  "Search and browse (Elasticsearch; MongoDB when the search circuit is open)."
+  search(
+    query: String
+    filter: ProductFilter
+    sort: ProductSort = RELEVANCE
+    page: Int = 1
+    perPage: Int = 24
+  ): SearchResult!
+
+  "Type-ahead suggestions."
+  suggest(prefix: String!, limit: Int = 8): [Suggestion!]!
+
+  "The category tree."
+  categories: [Category!]!
+
+  "Flash sales that are live or start within the next 24 hours."
+  flashSales(status: FlashSaleStatus): [FlashSale!]!
+
+  "Home page in one round trip."
+  home: HomeFeed!
+}
+
+input ProductFilter {
+  category: String
+  brands: [String!]
+  minPriceMinor: Int
+  maxPriceMinor: Int
+  inStock: Boolean
+  onFlashSale: Boolean
+}
+
+enum ProductSort {
+  RELEVANCE
+  PRICE_ASC
+  PRICE_DESC
+  NEWEST
+  POPULAR
+}
+
+type SearchResult {
+  items: [Product!]!
+  total: Int!
+  page: Int!
+  perPage: Int!
+  lastPage: Int!
+  facets: Facets!
+  engine: SearchEngine!
+  degraded: Boolean!
+  didYouMean: String
+  tookMs: Int!
+}
+
+enum SearchEngine {
+  ELASTICSEARCH
+  MONGODB
+}
+
+type Facets {
+  brands: [FacetValue!]!
+  categories: [FacetValue!]!
+  priceRanges: [PriceRangeFacet!]!
+  units: [FacetValue!]!
+}
+
+type FacetValue {
+  value: String!
+  label: String!
+  count: Int!
+}
+
+type PriceRangeFacet {
+  key: String!
+  fromMinor: Int
+  toMinor: Int
+  count: Int!
+}
+
+type Suggestion {
+  text: String!
+  type: SuggestionType!
+  slug: String
+}
+
+enum SuggestionType {
+  PRODUCT
+  BRAND
+  CATEGORY
+}
+
+type Category {
+  slug: String!
+  name: String!
+  path: [String!]!
+  icon: String
+  productCount: Int!
+  children: [Category!]!
+}
+
+type Product {
+  id: ID!
+  slug: String!
+  name: String!
+  brand: String
+  description: String
+  category: Category!
+  breadcrumbs: [Category!]!
+  icon: String
+  images: [Image!]!
+  attributes: JSON
+  badges: [String!]!
+  rating: Rating
+  variants: [Variant!]!
+  defaultVariant: Variant!
+  "Lowest effective price across active variants (flash price when a sale is live)."
+  priceFrom: Money!
+  "True when any active variant has stock. Null when stock is UNKNOWN."
+  inStock: Boolean
+  flashSale: FlashSale
+  related(limit: Int = 8): [Product!]!
+}
+
+type Variant {
+  sku: ID!
+  title: String!
+  unit: String!
+  unitValue: Float!
+  attributes: JSON
+  price: Money!
+  compareAtPrice: Money
+  usdPrice: Money
+  "Flash price while a sale is live, otherwise the list price."
+  effectivePrice: Money!
+  discountPercent: Int
+  isActive: Boolean!
+  stock: StockLevel
+  stockStatus: StockStatus!
+  flashSale: FlashSale
+}
+
+type StockLevel {
+  sku: ID!
+  available: Int!
+  inStock: Boolean!
+  lowStock: Boolean!
+}
+
+enum StockStatus {
+  IN_STOCK
+  LOW_STOCK
+  OUT_OF_STOCK
+  UNKNOWN
+}
+
+type FlashSale {
+  id: ID!
+  sku: ID!
+  title: String!
+  status: FlashSaleStatus!
+  salePrice: Money!
+  allocated: Int!
+  remaining: Int!
+  perUserLimit: Int!
+  startsAt: DateTime!
+  endsAt: DateTime!
+  product: Product
+}
+
+enum FlashSaleStatus {
+  SCHEDULED
+  LIVE
+  PAUSED
+  SOLD_OUT
+  ENDED
+}
+
+type Money {
+  amountMinor: Int!
+  currency: String!
+  "Display string, for example ৳390.00 or $3.25."
+  formatted: String!
+}
+
+type Image {
+  url: String!
+  alt: String!
+}
+
+type Rating {
+  average: Float!
+  count: Int!
+}
+
+type HomeFeed {
+  flashSales: [FlashSale!]!
+  featured: [Product!]!
+  departments: [Department!]!
+}
+
+type Department {
+  category: Category!
+  products: [Product!]!
+}
